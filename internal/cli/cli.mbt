@@ -23,6 +23,9 @@ pub impl Show for ArgError with fn output(self, logger) {
 }
 
 ///|
+pub extend ArgError with Show::{to_string}
+
+///|
 /// `with_value` lists options that take a value; `switches` lists flags.
 /// Unknown "--x" arguments are errors.
 pub fn parse(

@@ -157,6 +157,9 @@ pub impl Show for SpawnError with fn output(self, logger) {
 }
 
 ///|
+pub extend SpawnError with Show::{to_string}
+
+///|
 /// Starts a command line suspended, inheriting this process's environment
 /// and console. Returns its pid; call `resume_child` to let it run.
 pub fn spawn_suspended(cmdline : String) -> Int32 raise SpawnError {

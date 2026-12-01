@@ -33,6 +33,7 @@ pub fn split_chain(StringView) -> (String, String)
 pub(all) suberror DecodeError {
   DecodeError(String)
 }
+pub fn DecodeError::to_string(Self) -> String
 pub impl Show for DecodeError
 
 // Types and methods

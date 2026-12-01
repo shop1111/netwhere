@@ -91,6 +91,7 @@ pub fn write_file_in_place(String, Bytes) -> Int32
 pub(all) suberror SpawnError {
   SpawnError(code~ : Int32)
 }
+pub fn SpawnError::to_string(Self) -> String
 pub impl Show for SpawnError
 
 // Types and methods

@@ -62,6 +62,9 @@ pub impl Show for ConfigError with fn output(self, logger) {
 }
 
 ///|
+pub extend ConfigError with Show::{to_string}
+
+///|
 /// "full:x", "keyword:x", "suffix:x" / "domain:x", or a bare domain
 /// (suffix).
 pub fn parse_pattern(s : String) -> @rules.DomainPattern? {

@@ -25,6 +25,7 @@ pub fn parse_manifest(StringView) -> Manifest raise ManifestError
 pub(all) suberror ManifestError {
   ManifestError(String)
 }
+pub fn ManifestError::to_string(Self) -> String
 pub impl Show for ManifestError
 
 // Types and methods

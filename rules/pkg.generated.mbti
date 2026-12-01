@@ -27,6 +27,7 @@ pub fn write_builtin(Array[(String, Array[DomainPattern])], String) -> String
 pub(all) suberror V2flyError {
   V2flyError(String)
 }
+pub fn V2flyError::to_string(Self) -> String
 pub impl Show for V2flyError
 
 // Types and methods
@@ -43,6 +44,7 @@ pub(all) enum DomainPattern {
   Full(String)
   Keyword(String)
 }
+pub fn DomainPattern::to_string(Self) -> String
 pub impl Show for DomainPattern
 
 #derive(Eq, Hash, @debug.Debug)

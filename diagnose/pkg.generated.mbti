@@ -36,6 +36,7 @@ pub(all) enum Certainty {
   Likely
   Undetermined
 }
+pub fn Certainty::to_string(Self) -> String
 pub impl Show for Certainty
 
 pub(all) struct Context {

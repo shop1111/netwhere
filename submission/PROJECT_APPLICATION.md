@@ -2,7 +2,7 @@
 
 - 项目：netwhere：Windows 按程序记录流量走向的工具（原创）
 - 参赛者：郑培翔　联系方式：wx:zhengpx10086
-- GitHub：https://github.com/shop1111/netwhere　Mooncakes：`shop1111/netwhere@0.4.0`
+- GitHub：https://github.com/shop1111/netwhere　Mooncakes：`shop1111/netwhere@0.5.0`
 
 **简介**：开着代理时，常说不清某个程序的流量进没进代理、走了哪个节点。现有 Clash 流量工具只看得到进入内核的连接，而"为什么没走代理"恰恰发生在内核看不见的地方。netwhere 用 ETW 按程序记下本机全部流量（只观测，不拦截、不抓包），再用源端口关联代理内核的连接记录，回答三个问题：流量走了哪（入口：代理端口 / TUN / 绕过 / 局域网；出口：节点 / 直连），为什么没走代理（候选原因与依据），结论有多可信。常用命令：`netwhere trace -- git push`（追踪一条命令）、`netwhere report --7d --by node`（流量账本与套餐估算）；也可以用托盘图标和图形界面查看。
 

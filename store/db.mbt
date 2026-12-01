@@ -66,6 +66,9 @@ pub impl Show for StoreError with fn output(self, logger) {
 }
 
 ///|
+pub extend StoreError with Show::{to_string}
+
+///|
 fn wrap(context : String, e : Error) -> StoreError {
   match e {
     @sqlite3.SqliteError(msg~, ..) => StoreError("\{context}: \{msg}")
@@ -82,7 +85,7 @@ pub struct Db {
 ///|
 fn utf8z(s : String) -> Bytes {
   let b = Buffer()
-  b.write_bytes(@utf8.encode(s))
+  b.write_bytesview(@utf8.encode(s))
   b.write_byte(b'\x00')
   b.to_bytes()
 }

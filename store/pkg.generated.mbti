@@ -21,6 +21,7 @@ pub fn usage_exit_columns(@ledger.Exit, Bool) -> (String, String)
 pub(all) suberror StoreError {
   StoreError(String)
 }
+pub fn StoreError::to_string(Self) -> String
 pub impl Show for StoreError
 
 // Types and methods

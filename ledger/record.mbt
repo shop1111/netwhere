@@ -108,6 +108,9 @@ pub impl Show for RecordError with fn output(self, logger) {
   logger.write_string("recording line \{line}: \{msg}")
 }
 
+///|
+pub extend RecordError with Show::{to_string}
+
 // ---------------------------------------------------------------- encoding
 
 ///|

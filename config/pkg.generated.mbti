@@ -24,6 +24,7 @@ pub fn pattern_text(@rules.DomainPattern) -> String
 pub(all) suberror ConfigError {
   ConfigError(String)
 }
+pub fn ConfigError::to_string(Self) -> String
 pub impl Show for ConfigError
 
 // Types and methods

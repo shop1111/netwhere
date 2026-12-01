@@ -26,6 +26,9 @@ pub impl Show for DomainPattern with fn output(self, logger) {
 }
 
 ///|
+pub extend DomainPattern with Show::{to_string}
+
+///|
 #derive(Eq, Hash, Debug)
 pub(all) enum Origin {
   User

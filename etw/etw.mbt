@@ -68,6 +68,9 @@ pub impl Show for EtwError with fn output(self, logger) {
 }
 
 ///|
+pub extend EtwError with Show::{to_string}
+
+///|
 #derive(Eq, Debug)
 pub(all) struct Providers {
   net : Bool

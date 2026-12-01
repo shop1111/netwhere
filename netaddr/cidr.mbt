@@ -12,6 +12,9 @@ pub impl Show for Cidr with fn output(self, logger) {
 }
 
 ///|
+pub extend Cidr with Show::{to_string}
+
+///|
 pub fn Cidr::parse(s : StringView) -> Cidr? {
   guard s.split_once("/") is Some((a, l)) else {
     // A bare address is a host prefix.

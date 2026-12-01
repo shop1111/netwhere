@@ -56,6 +56,9 @@ pub impl Show for ManifestError with fn output(self, logger) {
 }
 
 ///|
+pub extend ManifestError with Show::{to_string}
+
+///|
 fn str_field(m : Map[String, Json], k : String) -> String raise ManifestError {
   match m.get(k) {
     Some(String(s)) => s

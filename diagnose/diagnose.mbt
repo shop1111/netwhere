@@ -27,6 +27,9 @@ pub impl Show for Certainty with fn output(self, logger) {
 }
 
 ///|
+pub extend Certainty with Show::{to_string}
+
+///|
 #derive(Eq, Debug)
 pub(all) struct Cause {
   /// Stable identifier, e.g. "tun-no-ipv6".

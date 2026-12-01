@@ -42,6 +42,9 @@ pub impl Show for Entry with fn output(self, logger) {
 }
 
 ///|
+pub extend Entry with Show::{to_string}
+
+///|
 #derive(Eq, Hash, Debug)
 pub(all) enum Exit {
   /// A proxy node (the outbound that carried the connection).
@@ -70,6 +73,9 @@ pub impl Show for Exit with fn output(self, logger) {
 }
 
 ///|
+pub extend Exit with Show::{to_string}
+
+///|
 /// How a flow's exit was found.
 #derive(Eq, Hash, Debug)
 pub(all) enum MatchKind {
@@ -96,6 +102,9 @@ pub impl Show for MatchKind with fn output(self, logger) {
     },
   )
 }
+
+///|
+pub extend MatchKind with Show::{to_string}
 
 ///|
 pub fn MatchKind::parse(s : String) -> MatchKind {

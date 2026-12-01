@@ -45,6 +45,7 @@ pub fn totals_of(Array[FlowSummary]) -> Totals
 pub(all) suberror RecordError {
   RecordError(line~ : Int32, msg~ : String)
 }
+pub fn RecordError::to_string(Self) -> String
 pub impl Show for RecordError
 
 // Types and methods
@@ -83,6 +84,7 @@ pub(all) struct Endpoint {
   addr : @netaddr.IpAddr
   port : Int32
 }
+pub fn Endpoint::to_string(Self) -> String
 pub impl Show for Endpoint
 
 pub struct Engine {
@@ -127,6 +129,7 @@ pub(all) enum Entry {
   Direct
   Lan
 }
+pub fn Entry::to_string(Self) -> String
 pub impl Show for Entry
 
 #derive(Eq, Hash, @debug.Debug)
@@ -137,6 +140,7 @@ pub(all) enum Exit {
   Unknown
   NotProxied
 }
+pub fn Exit::to_string(Self) -> String
 pub impl Show for Exit
 
 #derive(Eq, @debug.Debug)
@@ -192,6 +196,7 @@ pub(all) enum MatchKind {
   NoMatch
 }
 pub fn MatchKind::parse(String) -> Self
+pub fn MatchKind::to_string(Self) -> String
 pub impl Show for MatchKind
 
 #derive(Eq, @debug.Debug)
@@ -245,6 +250,7 @@ pub(all) enum Proto {
   Tcp
   Udp
 }
+pub fn Proto::to_string(Self) -> String
 pub impl Show for Proto
 
 #derive(Eq, @debug.Debug)

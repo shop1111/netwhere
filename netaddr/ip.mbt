@@ -18,6 +18,9 @@ pub impl Show for IpAddr with fn output(self, logger) {
 }
 
 ///|
+pub extend IpAddr with Show::{to_string}
+
+///|
 pub fn IpAddr::v4(a : Int32, b : Int32, c : Int32, d : Int32) -> IpAddr {
   V4(
     (a.reinterpret_as_uint() << 24) |

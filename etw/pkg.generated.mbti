@@ -32,6 +32,7 @@ pub let unelevated_providers : Providers
 pub(all) suberror EtwError {
   StartFailed(stage~ : String, code~ : Int32)
 }
+pub fn EtwError::to_string(Self) -> String
 pub impl Show for EtwError
 
 // Types and methods

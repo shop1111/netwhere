@@ -31,6 +31,9 @@ pub impl Show for Proto with fn output(self, logger) {
 }
 
 ///|
+pub extend Proto with Show::{to_string}
+
+///|
 #derive(Eq, Hash, Debug)
 pub(all) enum NetKind {
   Send
@@ -57,6 +60,9 @@ pub impl Show for Endpoint with fn output(self, logger) {
     logger.write_string("[\{self.addr}]:\{self.port}")
   }
 }
+
+///|
+pub extend Endpoint with Show::{to_string}
 
 ///|
 /// One Kernel-Network event, owned by `pid`, seen from its local socket (sock).

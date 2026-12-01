@@ -27,6 +27,7 @@ pub fn tcp_listeners() -> Array[TcpListener] raise RouteError
 pub(all) suberror RouteError {
   RouteError(op~ : String, code~ : Int32)
 }
+pub fn RouteError::to_string(Self) -> String
 pub impl Show for RouteError
 
 // Types and methods

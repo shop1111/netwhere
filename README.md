@@ -130,7 +130,7 @@ moon test --target native
 moon build --target native --release
 ```
 
-需要 moonc ≥ 0.10.20 和 MSVC；构建界面还需要 Node.js（moonview 的 prebuild 从 nuget.org 下载并校验 WebView2 SDK），并且 PATH 里 Windows 自带的 `tar.exe` 要排在 Git 的 tar 前面。
+需要 moonc ≥ 1.0.0-rc1 和 MSVC；构建界面还需要 Node.js（moonview 的 prebuild 从 nuget.org 下载并校验 WebView2 SDK），并且 PATH 里 Windows 自带的 `tar.exe` 要排在 Git 的 tar 前面。
 
 改了 `gui/netwhere-ui/web/` 下的页面后运行 `python -I scripts\embed_web.py` 重新内嵌；调试时 `netwhere-ui.exe --web gui\netwhere-ui\web` 直接读这个目录，不用重新编译。
 

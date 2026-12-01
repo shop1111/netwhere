@@ -17,6 +17,9 @@ pub impl Show for DecodeError with fn output(self, logger) {
 }
 
 ///|
+pub extend DecodeError with Show::{to_string}
+
+///|
 /// One connection tracked by the core.
 #derive(Eq, Debug)
 pub(all) struct Conn {

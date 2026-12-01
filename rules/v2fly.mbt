@@ -47,6 +47,9 @@ pub impl Show for V2flyError with fn output(self, logger) {
 }
 
 ///|
+pub extend V2flyError with Show::{to_string}
+
+///|
 pub fn parse_v2fly_list(
   name : String,
   text : StringView,

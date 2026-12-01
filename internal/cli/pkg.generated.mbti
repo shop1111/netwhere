@@ -13,6 +13,7 @@ pub fn parse(ArrayView[String], with_value~ : Array[String], switches~ : Array[S
 pub(all) suberror ArgError {
   ArgError(String)
 }
+pub fn ArgError::to_string(Self) -> String
 pub impl Show for ArgError
 
 // Types and methods

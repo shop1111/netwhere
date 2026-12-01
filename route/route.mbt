@@ -43,6 +43,9 @@ pub impl Show for RouteError with fn output(self, logger) {
 }
 
 ///|
+pub extend RouteError with Show::{to_string}
+
+///|
 /// Calls a buffer-filling stub, growing the buffer on
 /// ERROR_INSUFFICIENT_BUFFER (122).
 fn call_filling(

@@ -17,6 +17,7 @@ pub(all) struct Cidr {
 }
 pub fn Cidr::contains(Self, IpAddr) -> Bool
 pub fn Cidr::parse(StringView) -> Self?
+pub fn Cidr::to_string(Self) -> String
 pub impl Show for Cidr
 
 #derive(Compare, Eq, Hash, @debug.Debug)
@@ -31,6 +32,7 @@ pub fn IpAddr::is_private(Self) -> Bool
 pub fn IpAddr::is_unspecified(Self) -> Bool
 pub fn IpAddr::is_v4(Self) -> Bool
 pub fn IpAddr::parse(StringView) -> Self?
+pub fn IpAddr::to_string(Self) -> String
 pub fn IpAddr::to_text(Self) -> String
 pub fn IpAddr::unmap(Self) -> Self
 pub fn IpAddr::v4(Int32, Int32, Int32, Int32) -> Self
