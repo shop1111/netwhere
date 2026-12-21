@@ -14,6 +14,18 @@ jobs:
         shell: pwsh
     steps:
       - uses: actions/checkout@v5
+      - name: Provide unzip for setup-moonbit on Windows
+        run: |
+          if (-not (Get-Command unzip.exe -ErrorAction SilentlyContinue)) {
+            $gitTools = Join-Path $env:ProgramFiles 'Git\usr\bin'
+            if (Test-Path "$gitTools\unzip.exe") {
+              Add-Content -Path $env:GITHUB_PATH -Value $gitTools
+              # moonview needs Windows tar for drive-letter paths.
+              Add-Content -Path $env:GITHUB_PATH -Value "$env:SystemRoot\System32"
+            } else {
+              choco install unzip --yes --no-progress
+            }
+          }
       - uses: hustcer/setup-moonbit@v1.22
         with:
           version: '1.0.0-rc1+3c0520448'
