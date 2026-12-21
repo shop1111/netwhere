@@ -13,7 +13,7 @@ jobs:
       run:
         shell: pwsh
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: hustcer/setup-moonbit@v1.22
         with:
           version: '1.0.0-rc1+3c0520448'
@@ -36,6 +36,13 @@ jobs:
           moon info --target native
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           git diff --exit-code -- '*.mbti'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build release and verify the offline example
+        run: |
+          moon build --target native --release --deny-warn
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $cli = '_build/native/release/build/shop1111/netwhere/cmd/netwhere/netwhere.exe'
+          & $cli verify testdata/scenarios/no-api.manifest.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Embedded page is up to date
         run: |

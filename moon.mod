@@ -1,6 +1,6 @@
 name = "shop1111/netwhere"
 
-version = "0.5.0"
+version = "0.6.0"
 
 readme = "README.md"
 
@@ -10,7 +10,7 @@ license = "Apache-2.0"
 
 keywords = [ "windows", "etw", "network", "traffic", "mihomo" ]
 
-description = "Windows per-app traffic route ledger: where each program's traffic goes (direct, proxy node, TUN, LAN), from ETW plus optional Mihomo enrichment."
+description = "Windows per-app traffic route ledger: where each program's traffic goes (direct, proxy node, TUN, LAN), from ETW, controller-independent TUN detection and optional Clash API enrichment."
 
 preferred_target = "native"
 

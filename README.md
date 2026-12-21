@@ -2,25 +2,63 @@
 
 **Windows 本机流量走向工具**：按程序记录流量从哪里出去、去了哪个节点、用了多少；没走代理时说明可能的原因。
 
-- 数据来自 ETW（网络、DNS、进程事件），短连接也不漏；只观测，不拦截、不抓包。
-- 本机运行 Mihomo 或 sing-box 时，通过 Clash API 补上节点、域名和规则。
+- 通过 ETW 记录网络、DNS 和进程事件，包括短连接。只观测，不拦截、不抓包。
+- 没有 Clash API 也能识别承载外网路由的 TUN。Mihomo 和 sing-box 可通过 Clash API 补充节点、域名和规则。
 - 每个结论标明可信程度（见[可信边界](#可信边界)）。
 - 托盘图标和图形界面：今日流量、趋势、按应用 / 域名 / 节点逐级展开、待归类、规则和设置。
 - MoonBit（native）编写，C 只用于调用 Windows API；界面是手写的 HTML/CSS/JS，跑在 WebView2 里。
 
+## 快速开始
+
+Windows x64，需要 [MoonBit](https://www.moonbitlang.com/download/)（moonc ≥ 1.0.0-rc1）、Visual Studio Build Tools 的 C++ 桌面工作负载、Windows SDK 和 Node.js。首次构建需要联网下载依赖和 WebView2 SDK。
+
+在 PowerShell 中运行以下命令。前两个示例无需安装采集器、管理员权限或代理软件。
+
+```powershell
+git clone https://github.com/shop1111/netwhere.git
+Set-Location netwhere
+moon update
+moon build --target native --release
+$nw = (Resolve-Path .\_build\native\release\build\shop1111\netwhere\cmd\netwhere\netwhere.exe).Path
+& $nw verify testdata\scenarios\no-api.manifest.json
+& $nw path 1.1.1.1 --no-controller
+```
+
+第一个示例回放[合成数据](testdata/scenarios/no-api.ndjson)。两条连接都去 `203.0.113.7:443`，目标路由相同。`normal.exe` 使用 TUN 地址，`bound.exe` 使用物理网卡地址。没有控制器记录，节点保持未知。
+
+```text
+PASS tun-source: normal.exe tun/? 4.0 KB
+PASS physical-source: bound.exe bypass/- 4.0 KB
+
+bypass causes:
+  physical-source: bound.exe tcp 203.0.113.7:443 bound-off-tun (certain)
+```
+
+第二个示例只查本机路由，不向目标发送数据。`path` 显示网卡、源地址和预测入口。`--no-controller` 跳过控制器。想在自己的 TUN 环境做对照，可从 `Get-NetIPAddress -AddressFamily IPv4` 选取物理网卡的实际地址，替换下方的 `192.168.1.9`。
+
+```powershell
+& $nw path 1.1.1.1 --no-controller --local 192.168.1.9
+& $nw install --no-autostart
+& $nw trace -- curl.exe -4 --noproxy "*" --interface 192.168.1.9 --max-time 10 https://example.com/
+```
+
+`path` 预测给定源地址下的分类，不验证连通性。`trace` 观察实际进程，命令会发出请求。仅当目标路由指向 TUN 且源地址与已知 TUN 地址不符时才应出现 `bound-off-tun`。安装会弹 UAC，注册后台任务并启动托盘。升级时用新构建的程序重新运行 `install`。卸载可用 `& $nw uninstall`，默认保留账本。
+
 ## 使用
+
+下文用 `netwhere` 简写 `& $nw`。安装不会修改 PATH。
 
 ```powershell
 netwhere install                 # 安装采集进程、托盘和界面（弹一次 UAC），并打开"登录时启动"
 netwhere status                  # 采集进程、代理内核、运行模式
-netwhere start | stop            # 启动 / 停止采集（不弹 UAC）
-netwhere pause | resume          # 暂停 / 恢复记账，采集进程保持运行
-netwhere autostart on | off      # 登录时启动托盘（托盘再启动采集）
+netwhere start                   # 停止用 netwhere stop
+netwhere pause                   # 暂停记账，恢复用 netwhere resume
+netwhere autostart on            # 登录时启动托盘，关闭用 off
 netwhere trace -- git push       # 在当前终端运行命令，报告其进程树的流量走向
 netwhere report --7d --by node   # 按节点汇总，估算套餐消耗
 netwhere unknown                 # 未归类的流量；用 classify 归类
 netwhere export --csv --30d --out usage.csv
-netwhere uninstall [--purge]
+netwhere uninstall               # 另加 --purge 会清除数据
 ```
 
 `trace` 示例（`testdata/scenarios/tun` 录制，TUN 模式下 `curl -6 --noproxy *`）：
@@ -35,7 +73,7 @@ why it bypassed the core (candidate causes; "likely" depends on what the program
       - the TUN adapter has no global IPv6 address
 ```
 
-出口列标记：`?` 进了内核但没关联到记录；`~` 多条记录出口不一致；`!` 进了 TUN 却没有内核记录。
+出口列标记：`?` 进了内核但没关联到记录；`~` 多条记录出口不一致；`!` 长连接期间看到了内核快照但未关联到记录。
 
 **托盘和界面**：托盘显示今日流量和采集状态，菜单里可以打开界面、暂停或恢复、切换"登录时启动"、退出。像普通应用一样：打开托盘就开始采集，从托盘退出就停止采集；"登录时启动"关掉后，登录时什么都不运行。界面窗口只在打开时运行，关掉后连同 WebView2 进程一起退出。
 
@@ -53,7 +91,7 @@ why it bypassed the core (candidate causes; "likely" depends on what the program
 
 | 层 | 取值 | 依据 |
 |---|---|---|
-| 入口 | `proxy-port` / `tun` / `bypass`（有内核但直连）/ `direct`（没有内核）/ `lan` | 回环端口的监听者；本地地址是否在 TUN 网段；`GetBestRoute2` |
+| 入口 | `proxy-port` / `tun` / `bypass`（有已知内核或活动 TUN，但走直连）/ `direct`（两者都未检测到）/ `lan` | 回环端口的监听者；本地地址是否为 TUN 单播地址；`GetBestRoute2` |
 | 出口 | 节点 / `DIRECT` / `REJECT` / `?` / `~` | 按（源端口，进程，5 秒窗口）关联内核快照，短连接用 `/logs` 兜底 |
 
 - 只记应用一侧的 socket；内核在回环和 TUN 上的流量是镜像，不重复计。字节数含 TLS 和 HTTP 开销。
@@ -61,7 +99,15 @@ why it bypassed the core (candidate causes; "likely" depends on what the program
 - 歧义：多条记录出口一致时正常记账，不一致时标 `~`，不计入任何已知节点。
 - 套餐估算：节点流量 × 倍率（`config.json` 或节点名里的 `2x` 等）；有 `?`/`~` 流量时给出上下限。
 - 覆盖：按分钟记录采集进程是否在运行、内核连接是否断开、是否丢事件；`report` 末尾列出缺口。
-- sing-box：默认不报告进程，只靠源端口和时间窗口关联；多行日志按连接 id 拼接，并从日志学到每个出站标签的类型；`/configs` 不报告 TUN，TUN 网卡取承载外网路由的 Wintun 网卡。
+- sing-box：默认不报告进程，只靠源端口和时间窗口关联；多行日志按连接 id 拼接，并从日志学到每个出站标签的类型；`/configs` 不报告 TUN 时使用 Windows 路由证据。
+
+## TUN 识别与复用
+
+- 控制器明确报告 TUN 时，按设备名或地址匹配已启用的网卡。明确关闭时尊重该配置。
+- 控制器不可达、超时或未描述 TUN 时，从 Windows 网卡类型、驱动和设备名筛选候选。用 [GetBestRoute2](https://learn.microsoft.com/windows/win32/api/netioapi/nf-netioapi-getbestroute2) 查询多个 IPv4、IPv6 地址，并从 [GetIpForwardTable2](https://learn.microsoft.com/windows/win32/api/netioapi/nf-netioapi-getipforwardtable2) 获取分流前缀，复查候选网卡是否真的被选中。单有虚拟网卡或低优先级路由不算。
+- 采集器每 15 秒更新网卡和地址，清空目标路由缓存。同一目标的不同 socket 单独检查源地址。地址未知或缺少同地址族的 TUN 地址时，按路由判断，不推断绑定。已记录的连接保留首次判定。
+
+MoonBit 应用可用 `moon add shop1111/netwhere`，在 `moon.pkg` 导入 `"shop1111/netwhere/route"`，用 `@route.detect_tun(None)` 获取活动网卡。集成记账时，把 `if_index`、`name`、`prefixes` 转为 `@ledger.TunInfo`，每次刷新调用 `engine.set_tun_adapters`。`engine.classify_path(source, peer)` 返回入口和是否偏离 TUN，目标路由由引擎的 `via_tun` 回调提供。传入的 CIDR 应保留主机位，如 `172.19.0.1/30`。
 
 ## 为什么没走代理
 
@@ -69,7 +115,7 @@ why it bypassed the core (candidate causes; "likely" depends on what the program
 
 | 原因 | 条件 | 程度 |
 |---|---|---|
-| `bound-off-tun` | 路由指向 TUN，但本地地址不在 TUN 网段 | certain |
+| `bound-off-tun` | 路由指向 TUN，但具体源地址与已知同地址族 TUN 地址均不匹配 | certain |
 | `tun-no-ipv6` | TUN 开启，目的是 IPv6，TUN 无 IPv6 地址 | certain |
 | `route-excluded` | TUN 开启，但路由不经 TUN | likely |
 | `udp-not-proxied` | 只开系统代理，连接是 UDP | certain |
@@ -86,7 +132,7 @@ why it bypassed the core (candidate causes; "likely" depends on what the program
 | 层 | 内容 | 已验证 / 已知误差 |
 |---|---|---|
 | 测量 | socket 字节数、进程 | TDH 逐字段对照 103,671 个字段无差异；20 MB 下载与内核计数差约 1 KB |
-| 判定 | 入口 | 4 份录制、24 个场景全部符合预期；连接建立后的路由变化不追踪 |
+| 判定 | 入口 | 4 份实录中 23 项通过，1 项下载超时，另测其重连事件；连接建立后的路由变化不追踪 |
 | 关联 | 出口 | 每条连接标关联方式（快照 / 日志 / 歧义 / 未匹配）；`?`、`~` 单列 |
 | 推断 | 绕过原因 | 只给候选和依据 |
 | 估算 | 套餐消耗 | 给上下限；不含代理协议开销；倍率可能与机场计费不同 |
@@ -146,8 +192,8 @@ python -I scripts\sanitize_recording.py testdata\raw\tun.manifest.json testdata\
 
 ## 状态
 
-- CI 跑 fmt、check、test（120 个测试），并检查内嵌页面是否最新。
-- 实机录制（脱敏后在 `testdata/scenarios/`，`moon test` 回放）：FlClash 系统代理两份、TUN 一份，sing-box 1.14.4 代理端口一份，ETW 丢事件均为 0。
+- Windows CI 跑 fmt、check、test、info、release 构建、离线示例及内嵌页面校验。
+- 实机录制（脱敏后在 `testdata/scenarios/`，`moon test` 回放）：FlClash 系统代理两份、TUN 一份，sing-box 1.14.4 代理端口一份，ETW 丢事件均为 0。`tun` 中 `curl-bound-physical` 当时退出码为 28，`verify` 跳过下载量检查。`cmd/netwhered/tun_wbtest.mbt` 用这份录制的重连事件和网卡信息测试实时分类代码，另有两项无控制器合成样例。
 - 常驻开销（2 小时）：私有内存 6.6–8.6 MB，CPU 平均 0.52% 单核，31 万事件零丢失。
 - 托盘常驻私有内存约 2 MB；界面打开时整组进程（窗口加 WebView2）私有内存约 170 MB，关闭后 0.2 秒内全部退出。
 - 还没做：24 小时连续运行、sing-box TUN 模式实录。
@@ -155,10 +201,10 @@ python -I scripts\sanitize_recording.py testdata\raw\tun.manifest.json testdata\
 ## 已知限制
 
 - 只支持 Windows；Xray、V2Ray 只有入口信息。
-- 另一个 Wintun VPN 承载默认路由时，可能被当成 sing-box 的 TUN。
+- Windows 路由只能确定隧道入口，无法证明归属哪个内核。多个 VPN 并存、仅有私网分流、设备类型无法识别、网卡刚切换或多个网卡地址相同时可能漏判或误判。`bound-off-tun` 描述源地址与路由的矛盾，无法证明程序调用过哪个绑定 API。
 - 降级 `trace` 按进程名筛选内核记录，sing-box 不查进程时看不到。
 - 降级模式看不到直连流量。
 
 ## 许可
 
-Apache-2.0。内置规则数据来自 v2fly/domain-list-community（MIT）。
+项目采用 [Apache-2.0](LICENSE)。内置规则数据来自 [v2fly/domain-list-community@777d056](https://github.com/v2fly/domain-list-community/tree/777d056)，保留[原 MIT 许可和版权声明](rules/LICENSE.v2fly)。
