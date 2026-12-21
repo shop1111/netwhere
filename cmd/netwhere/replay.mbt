@@ -71,7 +71,7 @@ async fn cmd_replay(args : ArrayView[String]) -> Int32 {
   } else {
     engine.flows()
   }
-  let core = engine.core_present()
+  let core = engine.proxy_present()
   if a.has("--expect") {
     println(group_json(flows, core).stringify(indent=2))
     return 0

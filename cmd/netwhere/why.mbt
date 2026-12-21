@@ -53,8 +53,9 @@ async fn tun_adapters(
   let config = @async.with_timeout_opt(2000, () => controller.configs()) catch {
     _ => None
   }
-  let ifs = @route.interfaces() catch { _ => [] }
-  @route.find_tun(config, ifs, @route.internet_route_if())
+  @route.detect_tun(config) catch {
+    _ => []
+  }
 }
 
 ///|
@@ -218,12 +219,12 @@ fn marks_text(flows : Array[@store.TraceFlow]) -> String {
   }
   if flows.iter().any(f => f.inconsistent) {
     buf.write_string(
-      "! entered TUN but the proxy core never reported the connection\n",
+      "! entered TUN but no matching record was found in the observed controller data\n",
     )
   }
   if flows.iter().any(f => f.exit_kind == "unknown") {
     buf.write_string(
-      "? entered the core but no core record matched (source port, process, 5 s window)\n",
+      "? exit unknown: no matching controller data (source port, process, 5 s window)\n",
     )
   }
   buf.to_string()

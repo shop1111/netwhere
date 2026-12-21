@@ -288,7 +288,7 @@ pub fn diagnose(
   same_process : Array[FlowFacts],
   ctx : Context,
 ) -> Array[Cause] {
-  if f.entry == "direct" {
+  if f.entry == "direct" && !f.bound_off_tun {
     return [
       {
         code: "no-core",
@@ -300,7 +300,7 @@ pub fn diagnose(
       },
     ]
   }
-  if f.entry != "bypass" {
+  if f.entry != "bypass" && f.entry != "direct" {
     return []
   }
   let causes : Array[Cause] = []
@@ -308,7 +308,7 @@ pub fn diagnose(
   if f.bound_off_tun {
     let evidence = [
       "route to \{f.peer} pointed at the TUN adapter",
-      "but the connection's local address is outside the TUN network",
+      "the socket's local address did not match any known TUN address",
     ]
     if fake_ip_range.contains(f.peer) {
       evidence.push(
@@ -318,7 +318,7 @@ pub fn diagnose(
     causes.push({
       code: "bound-off-tun",
       certainty: Certain,
-      summary: "the program bound its socket to another adapter, so the TUN route did not apply",
+      summary: "the socket used a non-TUN source address despite the TUN route",
       evidence,
     })
   } else if ctx.tun_enabled {

@@ -8,7 +8,7 @@
 //     mirrors apps and is dropped; core traffic elsewhere goes to a separate
 //     "core outbound" total; other loopback traffic is dropped.
 //  4. Entry: loopback peer whose listener is a core -> ProxyPort; otherwise
-//     the local address decides when it is telling (inside a TUN prefix ->
+//     the local address decides when it is telling (a TUN address ->
 //     Tun; outside while the route points at TUN -> Direct, the socket was
 //     bound off TUN), then the route: TUN adapter -> Tun; private/link-local
 //     -> Lan; else Direct (reported as "bypassed the core" with a core).
@@ -162,10 +162,10 @@ priv struct FlowKey {
 priv struct Flow {
   key : FlowKey
   entry : Entry
-  /// The route pointed at TUN but the local address is outside every TUN
-  /// prefix: the socket was bound to another adapter.
+  /// The local address contradicts the default TUN route.
   bound_off_tun : Bool
   first : Ticks
+  mut observed_snapshot : Bool
   mut last : Ticks
   mut up : Int64
   mut down : Int64
@@ -196,7 +196,10 @@ priv struct CoreInfo {
 pub struct Engine {
   priv env : EngineEnv
   priv core_pids : Map[Int32, String]
-  priv tun_prefixes : Array[@netaddr.Cidr]
+  priv mut tun_prefixes : Array[@netaddr.Cidr]
+  priv mut tun_snapshot : Bool
+  priv mut tun_active : Bool
+  priv mut last_snapshot : Ticks?
   priv flows : Map[FlowKey, Flow]
   priv order : Array[FlowKey]
   priv images : Map[Int32, String]
@@ -233,6 +236,9 @@ pub fn Engine::new(
     env,
     core_pids,
     tun_prefixes,
+    tun_snapshot: false,
+    tun_active: !tun_prefixes.is_empty(),
+    last_snapshot: None,
     flows: Map([]),
     order: [],
     images: Map([]),
@@ -343,10 +349,10 @@ pub fn Engine::on_net(self : Engine, e : NetEvent) -> Unit {
     Send | Recv => e.size.to_int64()
     _ => 0L
   }
-  let local_side = e.peer.addr.is_loopback() ||
-    e.sock.addr.is_loopback() ||
-    (self.in_tun_net(e.peer.addr) && self.in_tun_net(e.sock.addr))
   if self.is_core(e.pid) {
+    let local_side = e.peer.addr.is_loopback() ||
+      e.sock.addr.is_loopback() ||
+      (self.in_tun_net(e.peer.addr) && self.in_tun_net(e.sock.addr))
     if local_side {
       // Mirror of an application's traffic: never counted twice.
       self.dropped_mirror += bytes
@@ -366,32 +372,15 @@ pub fn Engine::on_net(self : Engine, e : NetEvent) -> Unit {
   let flow = match self.flows.get(key) {
     Some(f) => f
     None => {
-      let mut bound_off_tun = false
-      // The local address is the strongest evidence of the adapter used,
-      // when it is concrete and TUN prefixes are known.
-      let local_known = self.tun_prefixes.length() > 0 &&
-        !e.sock.addr.is_unspecified()
-      let entry = if e.peer.addr.is_loopback() {
+      let (entry, bound_off_tun) = if e.peer.addr.is_loopback() {
         match (self.env.listener_pid)(e.peer.addr, e.peer.port) {
           Some(owner) if self.is_core(owner) &&
-            !self.api_ports.contains(e.peer.port) => Some(ProxyPort)
-          _ => None
+            !self.api_ports.contains(e.peer.port) => (Some(ProxyPort), false)
+          _ => (None, false)
         }
-      } else if local_known && self.in_tun_net(e.sock.addr) {
-        Some(Tun)
-      } else if (self.env.via_tun)(e.peer.addr) {
-        if local_known {
-          bound_off_tun = true
-          Some(Direct)
-        } else {
-          Some(Tun)
-        }
-      } else if e.peer.addr.is_private() ||
-        e.peer.addr.is_link_local() ||
-        e.peer.addr.is_multicast() {
-        Some(Lan)
       } else {
-        Some(Direct)
+        let (entry, bound) = self.classify_path(e.sock.addr, e.peer.addr)
+        (Some(entry), bound)
       }
       guard entry is Some(entry) else {
         // Loopback traffic between ordinary processes.
@@ -403,6 +392,7 @@ pub fn Engine::on_net(self : Engine, e : NetEvent) -> Unit {
         entry,
         bound_off_tun,
         first: e.t,
+        observed_snapshot: false,
         last: e.t,
         up: 0L,
         down: 0L,
@@ -416,6 +406,12 @@ pub fn Engine::on_net(self : Engine, e : NetEvent) -> Unit {
   }
   if e.t > flow.last {
     flow.last = e.t
+  }
+  if flow.entry == Tun &&
+    self.last_snapshot is Some(at) &&
+    at >= flow.first &&
+    at <= flow.last {
+    flow.observed_snapshot = true
   }
   if bytes == 0L {
     return
@@ -455,6 +451,7 @@ pub fn Engine::on_core_snapshot(
   t : Ticks,
   snap : @mihomo.Snapshot,
 ) -> Unit {
+  self.last_snapshot = Some(t)
   for c in snap.conns {
     if self.seen_core_ids.get(c.id) is Some(known) {
       // Still alive at t: extends the time it can be joined with.
@@ -700,6 +697,8 @@ fn Engine::summarize(self : Engine, f : Flow) -> FlowSummary {
     down: f.down,
     inconsistent: f.entry == Tun &&
     core is None &&
+    // No API coverage means unknown exit, not contradictory evidence.
+    f.observed_snapshot &&
     // DNS hijacked by TUN is answered inside the core without a
     // connection record, so it is not an inconsistency.
     f.key.peer.port != 53 &&

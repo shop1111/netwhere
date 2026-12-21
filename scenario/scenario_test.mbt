@@ -145,3 +145,25 @@ async test "recorded bypasses get their causes" {
     ),
   )
 }
+
+///|
+async test "no controller: two sockets, same peer, only physical source diagnosed" {
+  guard scenario_dir() is Some(dir) else { fail("missing testdata/scenarios") }
+  let m = @scenario.parse_manifest(
+    @fs.read_file("\{dir}/no-api.manifest.json").text(),
+  )
+  let rec = @ledger.parse_recording(
+    @fs.read_file("\{dir}/\{m.recording}").text(),
+  )
+  assert_eq(@scenario.diagnoses(m, rec), [
+    ("tun-source", []),
+    (
+      "physical-source",
+      ["bound.exe tcp 203.0.113.7:443 bound-off-tun (certain)"],
+    ),
+  ])
+  let (engine, _) = @ledger.replay(rec)
+  assert_false(engine.core_present())
+  assert_true(engine.proxy_present())
+  assert_false(engine.flows()[0].inconsistent)
+}

@@ -1,0 +1,6 @@
+{"k":"hdr","v":1,"t0":"134394659433079489","note":"Synthetic: TUN without a controller, two source addresses","devices":[],"cores":[],"tun":[{"if":42,"ifname":"vpn0","prefixes":["172.19.0.1/30"]}],"listeners":[],"procs":[[100,0,"normal.exe"],[101,0,"bound.exe"]],"controller":""}
+{"k":"route","t":0,"dst":"203.0.113.7","if":42,"ifname":"vpn0","tun":true}
+{"k":"net","id":10,"t":0,"pid":100,"size":100,"sa":"172.19.0.1","sp":50000,"da":"203.0.113.7","dp":443}
+{"k":"net","id":10,"t":1,"pid":101,"size":100,"sa":"192.168.1.9","sp":50001,"da":"203.0.113.7","dp":443}
+{"k":"net","id":11,"t":50000000,"pid":100,"size":4096,"sa":"172.19.0.1","sp":50000,"da":"203.0.113.7","dp":443}
+{"k":"net","id":11,"t":50000001,"pid":101,"size":4096,"sa":"192.168.1.9","sp":50001,"da":"203.0.113.7","dp":443}

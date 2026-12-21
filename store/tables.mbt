@@ -320,7 +320,7 @@ pub fn Db::put_trace(
           Text(f.peer.to_string()),
           Text(f.domain),
           Int(f.target_port.to_int64()),
-          Text(@report.entry_label(f.entry, core_present)),
+          Text(@report.entry_label(f.entry, core_present || f.bound_off_tun)),
           Text(kind),
           Text(node),
           Text(f.rule),

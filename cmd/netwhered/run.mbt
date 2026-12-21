@@ -31,8 +31,7 @@ priv struct Live {
   degraded : Bool
   started : Int64
   owner_sid : String
-  routes : Map[@netaddr.IpAddr, (Bool, Int64)]
-  tun_ifs : Array[Int32]
+  routes : TunRoutes
   listeners : Map[(@netaddr.IpAddr, Int32), Int32]
   mut listeners_at : Int64
   log : StringBuilder
@@ -79,28 +78,6 @@ fn Live::refresh_listeners(self : Live, now : Int64) -> Unit {
     self.listeners[(l.addr, l.port)] = l.pid
   }
   self.listeners_at = now
-}
-
-///|
-fn Live::via_tun(self : Live, ip : @netaddr.IpAddr) -> Bool {
-  if self.tun_ifs.length() == 0 {
-    return false
-  }
-  let now = @sys.now()
-  match self.routes.get(ip) {
-    Some((v, at)) if now - at < 30L * sec => v
-    _ => {
-      let v = match (Ok(@route.best_route(ip)) catch { e => Err(e) }) {
-        Ok(r) => self.tun_ifs.contains(r.if_index)
-        Err(_) => false
-      }
-      if self.routes.length() > 50_000 {
-        self.routes.clear()
-      }
-      self.routes[ip] = (v, now)
-      v
-    }
-  }
 }
 
 ///|
@@ -288,7 +265,7 @@ fn Live::apply_effects(self : Live, fx : Array[@mailbox.Effect]) -> Unit {
               )
             })
             let flows = self.engine.flows_of(tree)
-            self.db.put_trace(id, procs, flows, self.engine.core_present()) catch {
+            self.db.put_trace(id, procs, flows, self.engine.proxy_present()) catch {
               err => self.note("trace \{id}: \{err}")
             }
           }
@@ -370,7 +347,7 @@ fn Live::feed(
 ///|
 fn Live::write_usage(self : Live, now : Int64, settle : Int64) -> Unit {
   let rows = self.engine.take_usage(self.rules, now, settle~)
-  self.db.add_usage(rows, self.engine.core_present()) catch {
+  self.db.add_usage(rows, self.engine.proxy_present()) catch {
     e => {
       self.last_error = e.to_string()
       self.note(e.to_string())
@@ -481,9 +458,8 @@ fn Live::heartbeat(self : Live, state : String) -> Unit {
 ///|
 /// Refreshes which processes are cores and which adapters are TUN.
 async fn Live::refresh_core(self : Live, ctl : @client.Controller) -> Unit {
-  let config = match (Ok(ctl.configs()) catch { e => Err(e) }) {
-    Ok(c) => Some(c)
-    Err(_) => None
+  let config = @async.with_timeout_opt(2000, () => ctl.configs()) catch {
+    _ => None
   }
   let now = @sys.now()
   self.refresh_listeners(now)
@@ -501,14 +477,16 @@ async fn Live::refresh_core(self : Live, ctl : @client.Controller) -> Unit {
       self.note("core: \{name} (\{pid})")
     }
   }
-  let tun = find_tun(config).map(i => i.if_index)
-  if tun != self.tun_ifs {
-    self.tun_ifs.clear()
-    for i in tun {
-      self.tun_ifs.push(i)
+  let tun = @route.detect_tun(config) catch {
+    e => {
+      self.note("TUN refresh failed, retaining last snapshot: \{e}")
+      return
     }
-    self.routes.clear()
-    self.note("tun adapters: " + tun.map(i => i.to_string()).join(", "))
+  }
+  if self.routes.refresh(self.engine, tun) {
+    self.note(
+      "tun adapters: " + tun.map(i => i.if_index.to_string()).join(", "),
+    )
   }
 }
 
@@ -578,19 +556,16 @@ async fn run_collector(opts : RunOptions) -> Int32 {
     Some(s) if s.trim().length() > 0 => s.trim().to_owned()
     _ => @sys.current_user_sid()
   }
-  let routes = Map([])
-  let tun_ifs = []
+  let routes = TunRoutes::new(ip => {
+    let r = @route.best_route(ip) catch { _ => return None }
+    Some(r.if_index)
+  })
   let listeners = Map([])
   // The engine's lookups go through the caches in `live`, which is created
   // right after; the cell breaks the cycle.
   let cell : Ref[Live?] = Ref(None)
   let engine = @ledger.Engine::new({
-    via_tun: ip => {
-      match cell.val {
-        Some(l) => l.via_tun(ip)
-        None => false
-      }
-    },
+    via_tun: ip => routes.via_tun(ip),
     listener_pid: (ip, port) => {
       match cell.val {
         Some(l) => l.listener_pid(ip, port)
@@ -615,7 +590,6 @@ async fn run_collector(opts : RunOptions) -> Int32 {
     started: @sys.now(),
     owner_sid,
     routes,
-    tun_ifs,
     listeners,
     listeners_at: 0L,
     log: StringBuilder(),

@@ -172,7 +172,7 @@ fn describe(f : @ledger.FlowSummary, core_present : Bool) -> String {
 /// Checks every scenario of the manifest against the replayed recording.
 pub fn check(m : Manifest, rec : @ledger.Recording) -> Array[(String, Outcome)] {
   let (engine, _) = @ledger.replay(rec)
-  let core = engine.core_present()
+  let core = engine.proxy_present()
   let all = engine.flows()
   let out = []
   for s in m.scenarios {
@@ -268,7 +268,7 @@ pub fn facts_of(
 ///|
 /// The diagnosis context a manifest and its recording describe.
 pub fn context_of(m : Manifest, rec : @ledger.Recording) -> @diagnose.Context {
-  let tun = m.mode == "tun" && rec.header.tun.length() > 0
+  let tun = rec.header.tun.length() > 0
   {
     ..@diagnose.Context::default(),
     system_proxy: m.system_proxy,
@@ -300,7 +300,7 @@ pub fn diagnoses(
   rec : @ledger.Recording,
 ) -> Array[(String, Array[String])] {
   let (engine, _) = @ledger.replay(rec)
-  let core = engine.core_present()
+  let core = engine.proxy_present()
   let all = engine.flows()
   let ctx = context_of(m, rec)
   let out = []

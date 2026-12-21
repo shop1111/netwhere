@@ -98,9 +98,13 @@ async fn build_header(
   let devices = @ledger.DeviceMap::new(@route.dos_devices() catch { _ => [] })
   let listeners = local_listeners()
   let ctl = @client.Controller::new(addr=opts.controller, secret=opts.secret)
-  let (config, core_note) = match (Ok(ctl.configs()) catch { e => Err(e) }) {
-    Ok(c) => (Some(c), "mihomo reachable at \{opts.controller}")
-    Err(e) => (None, "mihomo unreachable at \{opts.controller}: \{e}")
+  let (config, core_note) = match
+    (Ok(@async.with_timeout_opt(2000, () => ctl.configs())) catch {
+      e => Err(e)
+    }) {
+    Ok(None) => (None, "controller timed out")
+    Ok(Some(c)) => (Some(c), "controller reachable at \{opts.controller}")
+    Err(e) => (None, "controller unreachable at \{opts.controller}: \{e}")
   }
   // Cores: owners of the configured inbound ports, plus any listener whose
   // image is a known core executable.
@@ -139,11 +143,9 @@ async fn build_header(
     }
   }
   // TUN adapters (see @route.find_tun).
-  let tun : Array[@ledger.TunInfo] = find_tun(config).map(i => {
-    if_index: i.if_index,
-    if_name: i.name,
-    prefixes: i.prefixes,
-  })
+  let tun : Array[@ledger.TunInfo] = (@route.detect_tun(config) catch {
+    _ => []
+  }).map(tun_info)
   let header : @ledger.Header = {
     version: @ledger.record_version,
     t0,

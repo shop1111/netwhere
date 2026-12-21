@@ -1,0 +1,34 @@
+{
+  "mode": "tun",
+  "recording": "no-api.ndjson",
+  "scenarios": [
+    {
+      "name": "tun-source",
+      "pid": 100,
+      "exit_code": 0,
+      "expect": [
+        {
+          "process": "normal.exe",
+          "entry": "tun",
+          "exit": "?",
+          "down_min": 4096,
+          "only": true
+        }
+      ]
+    },
+    {
+      "name": "physical-source",
+      "pid": 101,
+      "exit_code": 0,
+      "expect": [
+        {
+          "process": "bound.exe",
+          "entry": "bypass",
+          "exit": "-",
+          "down_min": 4096,
+          "only": true
+        }
+      ]
+    }
+  ]
+}

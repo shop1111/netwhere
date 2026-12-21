@@ -64,12 +64,12 @@ pub fn replay(rec : Recording) -> (Engine, ReplayStats) {
   let engine = Engine::new(
     env,
     cores=rec.header.cores.map(c => (c.pid, c.name)),
-    tun_prefixes~,
     api_ports=match controller_port(rec.header.controller) {
       Some(p) => [p]
       None => []
     },
   )
+  engine.set_tun_adapters(rec.header.tun)
   for p in rec.header.procs {
     engine.seed_process(p.pid, p.image)
     engine.seed_parent(p.pid, p.ppid)

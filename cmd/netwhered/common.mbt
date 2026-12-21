@@ -1,13 +1,6 @@
 // Helpers shared by `record` and `run`.
 
 ///|
-/// TUN adapters of the core (see @route.find_tun).
-fn find_tun(config : @mihomo.CoreConfig?) -> Array[@route.Interface] {
-  let ifs = @route.interfaces() catch { _ => [] }
-  @route.find_tun(config, ifs, @route.internet_route_if())
-}
-
-///|
 /// Pids listening on the core's configured inbound ports.
 fn core_listener_pids(
   config : @mihomo.CoreConfig?,
@@ -32,4 +25,10 @@ fn default_data_dir() -> String {
     Some(p) => p + "\\netwhere"
     None => "C:\\ProgramData\\netwhere"
   }
+}
+
+///|
+/// The recording header and the live engine need the same unicast addresses.
+fn tun_info(i : @route.Interface) -> @ledger.TunInfo {
+  { if_index: i.if_index, if_name: i.name, prefixes: i.prefixes, }
 }

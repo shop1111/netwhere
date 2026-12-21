@@ -272,7 +272,7 @@ test "join respects process name and time window" {
 }
 
 ///|
-test "long tun flow without any core record is inconsistent" {
+test "long tun flow missing from an observed core snapshot is inconsistent" {
   let e = run(header(tun=true), [
     Route({
       t: t0,
@@ -282,6 +282,7 @@ test "long tun flow without any core record is inconsistent" {
       via_tun: true,
     }),
     net(0L, 10, curl_pid, "198.18.0.1", 51000, "140.82.112.3", 443, 100),
+    snapshot(sec, "{\"connections\":[]}"),
     net(5L * sec, 11, curl_pid, "198.18.0.1", 51000, "140.82.112.3", 443, 100),
   ])
   let f = e.flows()[0]
