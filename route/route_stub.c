@@ -103,6 +103,24 @@ int32_t nw_best_route(int32_t family, uint8_t *addr, uint8_t *out, int32_t cap) 
   return finish(&w);
 }
 
+// Active forwarding table: u32 count, then { u32 index, addr, u8 length }.
+// Selection policy and best-route validation live in MoonBit.
+int32_t nw_forward_routes(uint8_t *out, int32_t cap) {
+  MIB_IPFORWARD_TABLE2 *table = NULL;
+  DWORD st = GetIpForwardTable2(AF_UNSPEC, &table);
+  if (st != NO_ERROR) return -(int32_t)st;
+  wbuf w = {out, 0, cap, 0};
+  put_u32(&w, table->NumEntries);
+  for (ULONG i = 0; i < table->NumEntries; ++i) {
+    const MIB_IPFORWARD_ROW2 *row = &table->Table[i];
+    put_u32(&w, row->InterfaceIndex);
+    put_addr(&w, &row->DestinationPrefix.Prefix);
+    put_u8(&w, row->DestinationPrefix.PrefixLength);
+  }
+  FreeMibTable(table);
+  return finish(&w);
+}
+
 // TCP listening sockets with owning pid, IPv4 and IPv6.
 // out: u32 count, then count x { addr (17 bytes), u16 port, u32 pid }
 int32_t nw_tcp_listeners(uint8_t *out, int32_t cap) {

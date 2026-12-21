@@ -90,6 +90,52 @@ test "find_tun: by the core's description, else the virtual internet adapter" {
   )
   // The internet goes through the physical adapter: no TUN.
   assert_eq(@route.find_tun(Some(singbox), ifs, Some(2)), [])
-  // No controller answer at all: nothing.
-  assert_eq(@route.find_tun(None, ifs, Some(47)), [])
+  // The OS evidence is identical when there is no Clash API at all.
+  assert_eq(@route.find_tun(None, ifs, Some(47)), [tun])
+  assert_eq(@route.find_tun(None, ifs, Some(2)), [])
+  assert_eq(@route.find_tun(None, ifs, None), [])
+  assert_eq(@route.find_tun(None, [{ ..tun, up: false, }], Some(47)), [])
+  assert_eq(
+    @route.find_tun(None, [{ ..wlan, name: "Fortune WiFi", }], Some(2)),
+    [],
+  )
+}
+
+///|
+test "tunnel driver, narrow alias fallback and explicit controller override" {
+  let tun = iface(8, "tun0", 6, "172.19.0.1/30")
+  let driver = {
+    ..tun,
+    name: "Adapter",
+    description: "Wintun Userspace Tunnel",
+  }
+  assert_eq(@route.find_tun(None, [tun], Some(8)), [tun])
+  assert_eq(@route.find_tun(None, [driver], Some(8)), [driver])
+  assert_eq(
+    @route.find_tun(None, [{ ..tun, name: "Fortune Ethernet", }], Some(8)),
+    [],
+  )
+  assert_eq(@route.find_tun(None, [{ ..tun, if_type: 24, }], Some(8)), [])
+  let explicit : @mihomo.CoreConfig = {
+    ports: [],
+    tun_known: true,
+    tun_enabled: true,
+    tun_device: "ADAPTER",
+    tun_prefixes: [],
+  }
+  assert_eq(@route.find_tun(Some(explicit), [driver], None), [driver])
+}
+
+///|
+test "configured broad subnet does not also select the physical LAN" {
+  let wlan = iface(2, "WLAN", 71, "10.1.2.3/24")
+  let tun = iface(9, "vpn0", 53, "10.9.0.1/30")
+  let c : @mihomo.CoreConfig = {
+    ports: [],
+    tun_known: true,
+    tun_enabled: true,
+    tun_device: "",
+    tun_prefixes: [@netaddr.Cidr::parse("10.0.0.0/8").unwrap()],
+  }
+  assert_eq(@route.find_tun(Some(c), [wlan, tun], Some(2)), [tun])
 }

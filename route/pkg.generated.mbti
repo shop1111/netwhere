@@ -10,6 +10,8 @@ import {
 // Values
 pub fn best_route(@netaddr.IpAddr) -> BestRoute raise RouteError
 
+pub fn detect_tun(@mihomo.CoreConfig?) -> Array[Interface] raise RouteError
+
 pub fn dos_devices() -> Array[(String, String)] raise RouteError
 
 pub fn find_tun(@mihomo.CoreConfig?, Array[Interface], Int32?) -> Array[Interface]

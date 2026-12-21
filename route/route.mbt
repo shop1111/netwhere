@@ -5,9 +5,8 @@
 //   interfaces()      adapters with their unicast prefixes
 //   dos_devices()     NT device -> drive letter map
 //
-// Decision rule (PLAN.md §4.4): a flow "entered TUN" when the best route for
-// its peer leaves through the TUN adapter; this catches the IPv6 default
-// route that bypasses TUN on the probe machine.
+// Routes describe the unbound path. The ledger also checks the socket's
+// local address before assigning an entry.
 
 ///|
 #borrow(addr, out)
