@@ -6,6 +6,7 @@ let usage : String =
   #|
   #|usage:
   #|  netwhere status                         collector, proxy core, mode
+  #|  netwhere path IP [--local IP] [--no-controller]   predict a route without sending traffic
   #|  netwhere trace -- COMMAND [ARGS...]      run a command, report where its traffic went
   #|  netwhere report [--today|--7d|--30d|--hours N] [--by app|domain|node|process|entry]
   #|                  [--app X] [--route ENTRY] [--limit N]
@@ -21,7 +22,7 @@ let usage : String =
   #|  netwhere replay FILE [--pid N] [--expect]   analyse a recording
   #|  netwhere verify MANIFEST                    check recorded scenarios
   #|
-  #|All commands accept --data-dir DIR (default %ProgramData%\netwhere).
+  #|Live commands accept --data-dir DIR (default %ProgramData%\netwhere).
   #|
   #|Run `netwhered record` (elevated) to make a recording.
 
@@ -35,6 +36,7 @@ async fn main {
   } else {
     match args[1] {
       "status" => cmd_status(args[2:])
+      "path" => cmd_path(args[2:])
       "trace" => cmd_trace(args[2:])
       "report" => cmd_report(args[2:])
       "unknown" => cmd_unknown(args[2:])
