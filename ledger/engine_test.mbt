@@ -660,3 +660,57 @@ test "sing-box: snapshot and multi-line logs join; a direct tag is learned from 
   )
   inspect(fs[0].rule, content="rule_set=geosite-cn => route(我的直连)")
 }
+
+///|
+test "an exited core no longer turns subsequent direct traffic into bypass" {
+  let e = @ledger.Engine::new({
+    via_tun: _ => false,
+    listener_pid: (_, _) => None,
+  })
+  e.seed_process(10, "sing-box.exe")
+  e.seed_parent(10, 1)
+  assert_true(e.proxy_present())
+  e.on_proc_stop(10)
+  assert_false(e.proxy_present())
+  assert_eq(e.process_tree(1), [1, 10])
+  e.seed_process(10, "curl.exe")
+  assert_false(e.is_core(10))
+}
+
+///|
+test "reuse of both PID and socket tuple keeps owners, paths and bytes separate" {
+  let e = @ledger.Engine::new({
+    via_tun: _ => false,
+    listener_pid: (_, _) => None,
+  })
+  let add = fn(name, t) {
+    e.on_proc_start({ pid: 55, ppid: 1, t, create_time: t, image: name, })
+    e.on_net(
+      @ledger.net_event(
+        t,
+        10,
+        55,
+        50,
+        ipa("10.0.0.6"),
+        55000,
+        ipa("203.0.113.7"),
+        443,
+      ).unwrap(),
+    )
+  }
+  add("old.exe", 10L)
+  e.on_proc_stop(55)
+  e.set_tun_adapters([
+    {
+      if_index: 7,
+      if_name: "vpn",
+      prefixes: [@netaddr.Cidr::parse("10.0.0.6/30").unwrap()],
+    },
+  ])
+  add("new.exe", 20L)
+  assert_eq(e.flows().map(f => (f.process, f.entry, f.up)), [
+    ("old.exe", Direct, 50L),
+    ("new.exe", Tun, 50L),
+  ])
+  assert_eq(e.usage_rows(@rules.RuleSet::new()).length(), 2)
+}

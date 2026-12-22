@@ -108,6 +108,7 @@ pub fn Engine::on_core_snapshot(Self, Int64, @mihomo.Snapshot) -> Unit
 pub fn Engine::on_dns(Self, DnsAnswer) -> Unit
 pub fn Engine::on_net(Self, NetEvent) -> Unit
 pub fn Engine::on_proc_start(Self, ProcStart) -> Unit
+pub fn Engine::on_proc_stop(Self, Int32) -> Unit
 pub fn Engine::parent_of(Self, Int32) -> Int32?
 pub fn Engine::process_tree(Self, Int32) -> Array[Int32]
 pub fn Engine::proxy_present(Self) -> Bool

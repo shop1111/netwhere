@@ -153,6 +153,7 @@ pub let inconsistent_after : Int64 = 30_000_000L
 #derive(Eq, Hash)
 priv struct FlowKey {
   pid : Int32
+  created : Ticks
   proto : Proto
   sock : Endpoint
   peer : Endpoint
@@ -161,6 +162,7 @@ priv struct FlowKey {
 ///|
 priv struct Flow {
   key : FlowKey
+  image : String?
   entry : Entry
   /// The local address contradicts the default TUN route.
   bound_off_tun : Bool
@@ -203,8 +205,9 @@ pub struct Engine {
   priv flows : Map[FlowKey, Flow]
   priv order : Array[FlowKey]
   priv images : Map[Int32, String]
+  priv created : Map[Int32, Ticks]
   priv parents : Map[Int32, Int32]
-  priv dns_by_proc : Map[(Int32, @netaddr.IpAddr), String]
+  priv dns_by_proc : Map[(Int32, Ticks, @netaddr.IpAddr), String]
   priv dns_any : Map[@netaddr.IpAddr, String]
   priv core_by_port : Map[Int32, Array[CoreInfo]]
   priv seen_core_ids : Map[String, CoreInfo]
@@ -242,6 +245,7 @@ pub fn Engine::new(
     flows: Map([]),
     order: [],
     images: Map([]),
+    created: Map([]),
     parents: Map([]),
     dns_by_proc: Map([]),
     dns_any: Map([]),
@@ -325,7 +329,15 @@ pub fn Engine::core_present(self : Engine) -> Bool {
 }
 
 ///|
+/// Retire core ownership when a process exits. Keep the image and parent
+/// history so that completed child processes still appear in a trace.
+pub fn Engine::on_proc_stop(self : Engine, pid : Int32) -> Unit {
+  self.core_pids.remove(pid)
+}
+
+///|
 pub fn Engine::on_proc_start(self : Engine, p : ProcStart) -> Unit {
+  self.created[p.pid] = p.create_time
   self.parents[p.pid] = p.ppid
   self.seed_process(p.pid, p.image)
 }
@@ -333,7 +345,7 @@ pub fn Engine::on_proc_start(self : Engine, p : ProcStart) -> Unit {
 ///|
 pub fn Engine::on_dns(self : Engine, a : DnsAnswer) -> Unit {
   for ip in a.addrs {
-    self.dns_by_proc[(a.pid, ip)] = a.name
+    self.dns_by_proc[(a.pid, self.created.get_or_default(a.pid, 0L), ip)] = a.name
     self.dns_any[ip] = a.name
   }
 }
@@ -365,6 +377,7 @@ pub fn Engine::on_net(self : Engine, e : NetEvent) -> Unit {
   }
   let key : FlowKey = {
     pid: e.pid,
+    created: self.created.get_or_default(e.pid, 0L),
     proto: e.proto,
     sock: e.sock,
     peer: e.peer,
@@ -389,6 +402,7 @@ pub fn Engine::on_net(self : Engine, e : NetEvent) -> Unit {
       }
       let f : Flow = {
         key,
+        image: self.image_of(e.pid),
         entry,
         bound_off_tun,
         first: e.t,
@@ -533,7 +547,14 @@ fn abs64(x : Int64) -> Int64 {
 }
 
 ///|
-fn Engine::process_name(self : Engine, pid : Int32) -> String {
+fn Engine::flow_image(self : Engine, f : Flow) -> String {
+  let pid = f.key.pid
+  if f.image is Some(name) {
+    return name
+  }
+  if self.created.get_or_default(pid, 0L) != f.key.created {
+    return "pid:\{pid}"
+  }
   match self.images.get(pid) {
     Some(img) => img
     None => "pid:\{pid}"
@@ -549,7 +570,7 @@ fn Engine::core_match(self : Engine, f : Flow) -> (CoreInfo?, MatchKind, Int64) 
     Tcp => "tcp"
     Udp => "udp"
   }
-  let proc = base_name(self.process_name(f.key.pid)).to_lower()
+  let proc = base_name(self.flow_image(f)).to_lower()
   let mut best : CoreInfo? = None
   let mut best_score = 0L
   let outbounds : Array[String] = []
@@ -660,7 +681,7 @@ fn Engine::summarize(self : Engine, f : Flow) -> FlowSummary {
     // resolves to it (say "localhost") says nothing about the target.
     (ProxyPort, _) => ("", NoDomain)
     _ =>
-      match self.dns_by_proc.get((f.key.pid, f.key.peer.addr)) {
+      match self.dns_by_proc.get((f.key.pid, f.key.created, f.key.peer.addr)) {
         Some(n) => (n, FromProcessDns)
         None =>
           match self.dns_any.get(f.key.peer.addr) {
@@ -671,7 +692,7 @@ fn Engine::summarize(self : Engine, f : Flow) -> FlowSummary {
   }
   {
     pid: f.key.pid,
-    process: self.process_name(f.key.pid),
+    process: self.flow_image(f),
     proto: f.key.proto,
     sock: f.key.sock,
     peer: f.key.peer,
@@ -762,18 +783,14 @@ pub fn Engine::usage_rows(
     (Int64, Int64),
   ] = Map([])
   let keys = []
-  for f in self.flows() {
+  for key in self.order {
+    let flow = self.flows[key]
+    let f = self.summarize(flow)
     let domain = if f.domain == "" { None } else { Some(f.domain) }
     let app = match rules.classify(f.process, domain) {
       Some(c) => c.app
       None => "Unknown"
     }
-    let flow = self.flows[{
-        pid: f.pid,
-        proto: f.proto,
-        sock: f.sock,
-        peer: f.peer,
-      }]
     for minute, v in flow.minutes {
       let k = (
         minute,

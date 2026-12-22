@@ -200,7 +200,7 @@ pub(all) struct Checks {
   /// None when the pid is a live process of the installing user, not
   /// elevated; otherwise the reason it is not acceptable.
   client_problem : (Int32) -> String?
-  /// Parent pid from process-start events, if seen.
+  /// Current parent PID of the suspended root, if observable.
   parent_of : (Int32) -> Int32?
 }
 

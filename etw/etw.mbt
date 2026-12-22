@@ -115,6 +115,11 @@ pub fn start(
 }
 
 ///|
+/// Request delivery of outstanding buffers to the consumer thread.
+/// Returns zero or a Win32 error. The queue must still be drained.
+pub extern "c" fn flush() -> Int32 = "nw_etw_flush"
+
+///|
 pub fn stop() -> Unit {
   ignore(nw_etw_stop())
 }

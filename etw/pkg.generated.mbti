@@ -13,6 +13,8 @@ pub fn decode_live(FixedArray[Byte], Int32) -> Array[LiveEvent]
 
 pub fn decode_records(FixedArray[Byte], Int32) -> Array[@ledger.Record]
 
+pub fn flush() -> Int32
+
 pub fn session_exists(String) -> Bool
 
 pub fn session_loss() -> SessionLoss?

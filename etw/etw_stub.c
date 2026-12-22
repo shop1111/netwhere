@@ -448,6 +448,13 @@ int32_t nw_etw_start(moonbit_string_t name, int32_t flags, int32_t mode, int32_t
   return 0;
 }
 
+// A command may finish well before the real-time consumer sees its last
+// buffer. Request delivery before starting the trace completion grace period.
+int32_t nw_etw_flush(void) {
+  if (!g_running) return ERROR_INVALID_HANDLE;
+  return (int32_t)ControlTraceW(g_session, NULL, init_props(), EVENT_TRACE_CONTROL_FLUSH);
+}
+
 int32_t nw_etw_stop(void) {
   ULONG st = ERROR_SUCCESS;
   if (g_running) {
