@@ -86,3 +86,11 @@ test "multipliers from node names" {
   assert_eq(c.multiplier("HK 01 IPLC"), 1.0)
   assert_eq(c.multiplier("Node X"), 1.0)
 }
+
+///|
+test "explicitly blank controller opts out; missing field retains the default" {
+  assert_eq(@config.parse("{}").controller, "127.0.0.1:9090")
+  let off = @config.parse("{\"controller\":\"   \"}")
+  assert_eq(off.controller, "")
+  assert_eq(@config.parse(off.to_text()).controller, "")
+}

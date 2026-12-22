@@ -4,7 +4,7 @@
 let usage : String =
   #|usage:
   #|  netwhered run [--data-dir DIR] [--secs N] [--decoder fast|shadow|tdh]
-  #|  netwhered record --out FILE [--secs N] [--controller HOST:PORT] [--secret S]
+  #|  netwhered record --out FILE [--secs N] [--controller HOST:PORT | --no-controller] [--secret S]
   #|                   [--decoder shadow|fast|tdh] [--snapshot-ms N] [--note TEXT]
   #|                   [--stop-file PATH] [--ready-file PATH]
   #|
@@ -21,7 +21,7 @@ async fn cmd_record(args : ArrayView[String]) -> Int32 {
       "--out", "--secs", "--controller", "--secret", "--decoder", "--snapshot-ms",
       "--note", "--stop-file", "--ready-file",
     ],
-    switches=[],
+    switches=["--no-controller"],
   ) catch {
     e => {
       println("record: \{e}\n\n\{usage}")
@@ -50,7 +50,11 @@ async fn cmd_record(args : ArrayView[String]) -> Int32 {
   record({
     out,
     secs,
-    controller: a.get("--controller", "127.0.0.1:9090"),
+    controller: if a.has("--no-controller") {
+      ""
+    } else {
+      a.get("--controller", "127.0.0.1:9090")
+    },
     secret: a.get("--secret", ""),
     decoder,
     snapshot_ms,

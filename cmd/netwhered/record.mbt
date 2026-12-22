@@ -104,6 +104,7 @@ async fn build_header(
     }) {
     Ok(None) => (None, "controller timed out")
     Ok(Some(c)) => (Some(c), "controller reachable at \{opts.controller}")
+    Err(_) if opts.controller == "" => (None, "Clash API disabled")
     Err(e) => (None, "controller unreachable at \{opts.controller}: \{e}")
   }
   // Cores: owners of the configured inbound ports, plus any listener whose
@@ -167,7 +168,7 @@ async fn record(opts : RecordOptions) -> Int32 {
     @etw.all_providers
   } else {
     println(
-      "warning: not elevated; Kernel-Network and Kernel-Process need admin rights. Recording DNS-Client and Mihomo only.",
+      "warning: not elevated; Kernel-Network and Kernel-Process need admin rights. Kernel network events will be absent.",
     )
     @etw.unelevated_providers
   }
@@ -188,7 +189,11 @@ async fn record(opts : RecordOptions) -> Int32 {
     tun_ifs,
     routed: Map([]),
     counts: Map([]),
-    core_link: "not connected",
+    core_link: if opts.controller == "" {
+      "disabled"
+    } else {
+      "not connected"
+    },
   }
   @etw.start("netwhere-record", providers~, decoder=opts.decoder) catch {
     e => {
@@ -280,7 +285,7 @@ async fn record(opts : RecordOptions) -> Int32 {
   let keys = rec.counts.keys().collect()
   keys.sort()
   println("records: " + keys.map(k => "\{k}=\{rec.counts[k]}").join(" "))
-  println("mihomo link: \{rec.core_link}")
+  println("Clash API: \{rec.core_link}")
   let per_event = if stats.events > 0L {
     stats.callback_ns / stats.events
   } else {

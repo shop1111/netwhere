@@ -126,7 +126,7 @@ pub fn parse(text : String) -> Config raise ConfigError {
   guard j is Object(m) else { raise ConfigError("top level must be an object") }
   let d = default()
   let controller = match short_string(m.get("controller"), "controller", 255) {
-    Some(c) => c
+    Some(c) => c.trim().to_owned()
     None => d.controller
   }
   let secret = match short_string(m.get("secret"), "secret", 1024) {

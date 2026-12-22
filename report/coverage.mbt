@@ -14,7 +14,7 @@ pub(all) struct Coverage {
   collector_ticks : Int64
   /// Of that, time a proxy core was known to be running.
   core_ticks : Int64
-  /// Of that, time the Mihomo connection stream was connected.
+  /// Of that, time the Clash API connection stream was connected.
   link_ticks : Int64
   /// Events the kernel reported as lost for the ETW session.
   etw_lost : Int64
@@ -115,7 +115,7 @@ pub fn coverage_text(c : CoverageSummary) -> String {
   }
   if c.link_ticks < c.core_ticks {
     buf.write_string(
-      "  Mihomo connection stream down for \{human_duration(c.core_ticks - c.link_ticks)}; traffic entering the core then has exit unknown\n",
+      "  Clash API snapshots unavailable for \{human_duration(c.core_ticks - c.link_ticks)}; traffic entering the core then has exit unknown\n",
     )
   }
   if c.etw_lost > 0L || c.dropped > 0L {

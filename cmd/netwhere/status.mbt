@@ -27,7 +27,7 @@ async fn cmd_status(args : ArrayView[String]) -> Int32 {
             "mode: full (Kernel-Network, DNS-Client, Kernel-Process)"
           },
         )
-        println("mihomo: \{h.core_link}")
+        println("Clash API: \{h.core_link}")
         println(
           "events: \{h.events}, dropped: \{h.dropped}, lost by ETW: \{h.events_lost}, live flows: \{h.flows}, memory: \{@report.human_bytes(h.private_bytes)}",
         )
@@ -50,7 +50,7 @@ async fn cmd_status(args : ArrayView[String]) -> Int32 {
   match (Ok(load_config(dir)) catch { e => Err(e) }) {
     Ok(c) =>
       println(
-        "config: \{c.rules.length()} user rules, controller \{c.controller}",
+        "config: \{c.rules.length()} user rules, controller \{if c.controller == "" { "disabled" } else { c.controller }}",
       )
     Err(e) => println("config: \{e}")
   }

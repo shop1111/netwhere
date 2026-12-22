@@ -21,8 +21,8 @@ priv struct Live {
   mut config : @config.Config
   mut config_mtime : Int64
   inbox : @mailbox.Inbox
-  /// Active traces: request id -> pid whose subtree is collected.
-  traces : Map[String, Int32]
+  /// Confirmed command trees, scoped to this trace only.
+  traces : Map[String, TraceScope]
   mut paused : Bool
   /// A stop request arrived: leave the main loop and shut down cleanly.
   mut stopping : Bool
@@ -192,16 +192,10 @@ fn Live::checks(self : Live) -> @mailbox.Checks {
           }
       }
     },
+    // The command is suspended until confirmation. ETW may still describe
+    // a previous process with the same PID. Never authorize from that cache.
     parent_of: pid => {
-      match self.engine.parent_of(pid) {
-        Some(p) => Some(p)
-        None =>
-          // Unelevated runs see no process events; fall back to a snapshot.
-          @sys.process_list()
-          .iter()
-          .find_first(e => e.pid == pid)
-          .map(e => e.ppid)
-      }
+      @sys.process_list().iter().find_first(e => e.pid == pid).map(e => e.ppid)
     },
   }
 }
@@ -210,7 +204,7 @@ fn Live::checks(self : Live) -> @mailbox.Checks {
 fn Live::trace_pids(self : Live) -> Array[Int32] {
   let out = []
   for _, scope in self.traces {
-    for p in self.engine.process_tree(scope) {
+    for p in scope.pids() {
       out.push(p)
     }
   }
@@ -242,13 +236,12 @@ fn Live::apply_effects(self : Live, fx : Array[@mailbox.Effect]) -> Unit {
   // Results first, then states: a client that sees "complete" can read them.
   for e in fx {
     match e {
-      Track(id, pid) => self.traces[id] = pid
+      Track(_, _) => () // no command traffic before the suspended root is confirmed
       Narrow(id, root) => {
-        self.traces[id] = root
-        // The root is still suspended: its image can always be read now,
-        // even when no process-start event will arrive (degraded mode).
-        if self.engine.image_of(root) is None &&
-          @sys.process_name(root) is Some(image) {
+        let r = self.inbox.requests[id]
+        let image = @sys.process_name(root).unwrap_or("")
+        self.traces[id] = TraceScope::new(root, r.client_pid, image, r.created)
+        if image != "" {
           self.engine.seed_process(root, image)
         }
       }
@@ -256,15 +249,10 @@ fn Live::apply_effects(self : Live, fx : Array[@mailbox.Effect]) -> Unit {
         let req = self.inbox.requests.get(id)
         match (self.traces.get(id), req) {
           (Some(scope), Some(r)) if r.state == Complete && r.root_pid > 0 => {
-            let tree = self.engine.process_tree(scope)
-            let procs = tree.map(p => {
-              (
-                p,
-                self.engine.parent_of(p).unwrap_or(0),
-                self.engine.image_of(p).unwrap_or(""),
-              )
-            })
-            let flows = self.engine.flows_of(tree)
+            let procs = scope.processes()
+            let flows = self.engine
+              .flows_of(scope.pids())
+              .filter(f => scope.contains(f.pid, f.first))
             self.db.put_trace(id, procs, flows, self.engine.proxy_present()) catch {
               err => self.note("trace \{id}: \{err}")
             }
@@ -285,7 +273,15 @@ fn Live::apply_effects(self : Live, fx : Array[@mailbox.Effect]) -> Unit {
         self.stopping = true
         self.note("stop requested")
       }
-      Changed(_) => ()
+      Changed(id) =>
+        // Flush once when the command exits. The normal finishing interval
+        // still lets the asynchronous consumer deliver its buffered events.
+        if self.inbox.requests.get(id) is Some(r) && r.state == Finishing {
+          let code = @etw.flush()
+          if code != 0 {
+            self.note("ETW flush failed: Win32 error \{code}")
+          }
+        }
     }
   }
   for e in fx {
@@ -337,8 +333,19 @@ fn Live::feed(
         if @ledger.normalize_dns(raw) is Some(a) {
           self.engine.on_dns(a)
         }
-      OtherE(ProcStart(raw)) =>
-        self.engine.on_proc_start(@ledger.normalize_proc_start(raw, devices))
+      OtherE(ProcStart(raw)) => {
+        let p = @ledger.normalize_proc_start(raw, devices)
+        self.engine.on_proc_start(p)
+        for _, scope in self.traces {
+          scope.start(p)
+        }
+      }
+      OtherE(ProcStop(p)) => {
+        self.engine.on_proc_stop(p.pid)
+        for _, scope in self.traces {
+          scope.stop(p.pid, p.t)
+        }
+      }
       _ => ()
     }
   }
@@ -367,7 +374,7 @@ fn Live::tick_coverage(self : Live, now : Int64) -> Unit {
   let dt = if dt > 5L * sec { 5L * sec } else { dt }
   let minute = now / @store.ticks_per_minute
   let (c, k, l) = self.cov.get(minute).unwrap_or((0L, 0L, 0L))
-  let core = self.engine.core_present()
+  let core = self.engine.core_present() && self.config.controller != ""
   self.cov[minute] = (
     c + dt,
     k + (if core { dt } else { 0L }),
@@ -621,96 +628,110 @@ async fn run_collector(opts : RunOptions) -> Int32 {
     }
   }
   if !elevated {
-    live.note("degraded: not elevated, collecting DNS-Client and Mihomo only")
+    live.note("degraded: not elevated, kernel network events unavailable")
   }
   let reader = @etw.Reader::new()
-  let ctl = @client.Controller::new(
-    addr=live.config.controller,
-    secret=live.config.secret,
-  )
-  live.refresh_core(ctl)
   let begun = @sys.now()
   let body = async fn() {
-    @async.with_task_group(group => {
-      group.spawn_bg(no_wait=true, () => {
-        ctl.watch_connections(
-          1000,
-          text => {
-            match (Ok(@mihomo.parse_snapshot(text)) catch { e => Err(e) }) {
-              Ok(s) => engine.on_core_snapshot(@sys.now(), s)
+    let mut last_usage = begun
+    let mut last_prune = 0L
+    // Each subscription pair belongs to one controller configuration.
+    // Leaving the group cancels both before a new address or key is used.
+    for ;; {
+      let ctl = @client.Controller::new(
+        addr=live.config.controller,
+        secret=live.config.secret,
+      )
+      live.core_link = if ctl.addr == "" { "disabled" } else { "not connected" }
+      live.refresh_core(ctl)
+      let reload = @async.with_task_group(group => {
+        group.spawn_bg(no_wait=true, () => {
+          ctl.watch_connections(
+            1000,
+            text => {
+              match (Ok(@mihomo.parse_snapshot(text)) catch { e => Err(e) }) {
+                Ok(s) => engine.on_core_snapshot(@sys.now(), s)
+                Err(_) => ()
+              }
+            },
+            on_state=s => {
+              live.core_link = match s {
+                Connected => "connected"
+                Disconnected(m) => "disconnected: " + m
+              }
+            },
+          )
+        })
+        group.spawn_bg(no_wait=true, () => {
+          let logs = @mihomo.ConnLogParser::new()
+          ctl.watch_logs(text => {
+            match (Ok(@mihomo.parse_log_message(text)) catch { e => Err(e) }) {
+              Ok(m) =>
+                if logs.feed(m.payload) is Some(l) {
+                  engine.on_core_log(@sys.now(), l)
+                }
               Err(_) => ()
             }
-          },
-          on_state=s => {
-            live.core_link = match s {
-              Connected => "connected"
-              Disconnected(m) => "disconnected: " + m
-            }
-          },
-        )
-      })
-      group.spawn_bg(no_wait=true, () => {
-        let logs = @mihomo.ConnLogParser::new()
-        ctl.watch_logs(text => {
-          match (Ok(@mihomo.parse_log_message(text)) catch { e => Err(e) }) {
-            Ok(m) =>
-              if logs.feed(m.payload) is Some(l) {
-                engine.on_core_log(@sys.now(), l)
-              }
-            Err(_) => ()
-          }
+          })
         })
-      })
-      let mut last_hb = 0L
-      let mut last_usage = @sys.now()
-      let mut last_core = @sys.now()
-      let mut last_prune = 0L
-      live.heartbeat("running")
-      for ;; {
-        @async.sleep(200)
-        live.feed(reader.drain_live(), devices)
-        live.read_mailbox()
-        if live.stopping {
-          break
-        }
-        let now = @sys.now()
-        live.tick_coverage(now)
-        if now - last_usage >= 10L * sec {
-          live.write_usage(now, @ledger.join_window)
-          live.write_coverage(now)
-          let protect = live.trace_pids()
-          ignore(
-            engine.evict_idle(now, 120L * sec, protect=p => protect.contains(p)),
-          )
-          last_usage = now
-        }
-        if now - last_hb >= 5L * sec {
-          live.heartbeat(if live.paused { "paused" } else { "running" })
-          live.check_config()
-          live.flush_log()
-          last_hb = now
-        }
-        if now - last_core >= 15L * sec {
-          live.refresh_core(ctl)
-          last_core = now
-        }
-        if now - last_prune >= 3600L * sec {
-          let keep_minutes = live.config.retention_days.to_int64() * 24L * 60L
-          let minute_now = now / @store.ticks_per_minute
-          try {
-            db.prune_usage(minute_now - keep_minutes)
-            db.prune_requests(now - 24L * 3600L * sec)
-          } catch {
-            e => live.note(e.to_string())
+        let mut last_hb = 0L
+        let mut last_core = @sys.now()
+        live.heartbeat("running")
+        for ;; {
+          @async.sleep(200)
+          live.feed(reader.drain_live(), devices)
+          live.read_mailbox()
+          if live.stopping {
+            break false
           }
-          live.inbox.forget(now, 3600L * sec)
-          last_prune = now
+          let now = @sys.now()
+          live.tick_coverage(now)
+          if now - last_usage >= 10L * sec {
+            live.write_usage(now, @ledger.join_window)
+            live.write_coverage(now)
+            let protect = live.trace_pids()
+            ignore(
+              engine.evict_idle(now, 120L * sec, protect=p => {
+                protect.contains(p)
+              }),
+            )
+            last_usage = now
+          }
+          if now - last_hb >= 5L * sec {
+            live.heartbeat(if live.paused { "paused" } else { "running" })
+            live.check_config()
+            if live.config.controller != ctl.addr ||
+              live.config.secret != ctl.secret {
+              break true
+            }
+            live.flush_log()
+            last_hb = now
+          }
+          if now - last_core >= 15L * sec {
+            live.refresh_core(ctl)
+            last_core = now
+          }
+          if now - last_prune >= 3600L * sec {
+            let keep_minutes = live.config.retention_days.to_int64() * 24L * 60L
+            let minute_now = now / @store.ticks_per_minute
+            try {
+              db.prune_usage(minute_now - keep_minutes)
+              db.prune_requests(now - 24L * 3600L * sec)
+            } catch {
+              e => live.note(e.to_string())
+            }
+            live.inbox.forget(now, 3600L * sec)
+            last_prune = now
+          }
+          if opts.secs > 0 && now - begun > opts.secs.to_int64() * sec {
+            break false
+          }
         }
-        if opts.secs > 0 && now - begun > opts.secs.to_int64() * sec {
-          break
-        }
+      })
+      if !reload {
+        break
       }
-    })
+    }
   }
   let finished = @async.handle_cancellation(body)
   // Shutdown: deliver the ETW tail, write everything still pending.

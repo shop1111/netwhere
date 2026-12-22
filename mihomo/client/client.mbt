@@ -5,7 +5,7 @@
 
 ///|
 pub(all) struct Controller {
-  /// "host:port" of external-controller, e.g. "127.0.0.1:9090".
+  /// "host:port" of external-controller. Empty disables HTTP and WebSocket access.
   addr : String
   /// Bearer secret; empty when the controller has none.
   secret : String
@@ -33,6 +33,9 @@ fn Controller::headers(
 ///|
 /// GET a JSON endpoint ("/configs", "/version", ...).
 pub async fn Controller::get_json(self : Controller, path : String) -> Json {
+  if self.addr == "" {
+    raise @mihomo.DecodeError("Clash API disabled")
+  }
   let (resp, body) = @http.get(
     "http://\{self.addr}\{path}",
     headers=self.headers(),
@@ -65,6 +68,10 @@ pub async fn Controller::subscribe(
   on_text : async (String) -> Unit,
   on_state~ : (LinkState) -> Unit = _ => (),
 ) -> Unit {
+  // Explicit opt-out: no outbound request or reconnect loop.
+  if self.addr == "" {
+    return
+  }
   let mut backoff = 500
   for ;; {
     try {

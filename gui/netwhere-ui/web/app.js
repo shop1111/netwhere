@@ -318,7 +318,7 @@ function coverageNote(c) {
   if (c.none) return "这段时间没有覆盖记录，无法排除缺口。";
   const parts = [];
   if (c.collector < c.span) parts.push(`采集进程只运行了 ${duration(c.collector)}（共 ${duration(c.span)}），其余时间的流量没有记录`);
-  if (c.link < c.core) parts.push(`代理内核的连接流断开了 ${duration(c.core - c.link)}，期间进入内核的流量出口未知`);
+  if (c.link < c.core) parts.push(`Clash API 快照缺失  ${duration(c.core - c.link)}，期间进入内核的流量出口未知`);
   if (c.etw_lost > 0 || c.dropped > 0) parts.push(`丢失事件：ETW ${c.etw_lost} 个，队列 ${c.dropped} 个；字节数是下限`);
   return parts.join("；");
 }
@@ -558,7 +558,7 @@ async function renderSettings(current) {
     <dt>状态</dt><dd>${PHASE_TEXT[st.phase] || "-"}${st.detail && !running && st.phase !== "not-installed" ? `（${esc(st.detail)}）` : ""}</dd>`;
   if (running) {
     h += `<dt>模式</dt><dd>${st.degraded ? "降级：未提权，直连流量不完整" : "完整（Kernel-Network、DNS-Client、Kernel-Process）"}</dd>
-      <dt>代理内核</dt><dd>${esc(st.core_link || "-")}</dd>
+      <dt>Clash API</dt><dd>${esc(st.core_link || "-")}</dd>
       <dt>启动于</dt><dd>${esc(st.since || "-")}（pid ${st.pid}）</dd>
       <dt>事件</dt><dd>${st.events}，丢失 ${st.events_lost}，队列丢弃 ${st.dropped}</dd>
       <dt>资源</dt><dd>内存 ${bytes(st.private_bytes)}，CPU ${(st.cpu_permille / 10).toFixed(1)}% 单核</dd>`;
@@ -575,7 +575,7 @@ async function renderSettings(current) {
   h += `<div class="card"><h2>启动</h2><label class="switch"><input type="checkbox" id="autostart" ${st.autostart ? "checked" : ""}> 登录时启动（托盘图标，并开始采集）</label>
     <div class="note" style="margin-top:8px">关闭后登录时什么都不运行；只有打开 netwhere 时才采集。从托盘退出会停止采集。</div></div>`;
   h += `<div class="card"><h2>代理内核与保留</h2><form class="form" id="cfg">
-      <label for="c-ctl">Clash API 地址</label><input type="text" id="c-ctl" name="controller" value="${esc(s.controller)}" placeholder="127.0.0.1:9090">
+      <label for="c-ctl">Clash API 地址（可留空）</label><input type="text" id="c-ctl" name="controller" value="${esc(s.controller)}" placeholder="留空禁用，仅用系统证据">
       <label for="c-sec">密钥</label><input type="password" id="c-sec" name="secret" placeholder="${s.has_secret ? "已设置；留空保持不变" : "没有设置"}" autocomplete="off">
       <label for="c-ret">保留天数</label><input type="number" id="c-ret" name="retention" min="1" max="3650" value="${s.retention_days}">
       <div class="full row"><button class="btn primary">保存</button><span class="note">保存到 config.json，采集进程 5 秒内重新读取</span></div></form></div>`;

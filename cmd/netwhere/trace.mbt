@@ -234,6 +234,12 @@ async fn trace_degraded(
   cmdline : String,
   controller : @client.Controller,
 ) -> Int32 {
+  if controller.addr == "" {
+    println(
+      "trace: full collector unavailable and Clash API disabled; no traffic can be observed. Command not started.",
+    )
+    return 2
+  }
   println(
     "note: no running collector; showing only connections that reached the proxy core.",
   )
@@ -324,7 +330,9 @@ async fn trace_degraded(
       }
     }
     if rows.length() == 0 {
-      println("no connection of this command reached the proxy core")
+      println(
+        "no matching controller records; direct traffic is not observable in degraded mode",
+      )
     } else {
       println(
         @report.table(

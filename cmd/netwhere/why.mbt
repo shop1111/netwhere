@@ -181,7 +181,7 @@ fn why_text(flows : Array[@store.TraceFlow], ctx : @diagnose.Context) -> String 
 }
 
 ///|
-/// What a trace may have missed: Mihomo stream outages and lost events in
+/// What a trace may have missed: Clash API coverage gaps and lost events in
 /// the minutes it spans. Empty when nothing is known to be missing.
 fn trace_gaps_text(rows : Array[@report.Coverage]) -> String {
   let mut core = 0L
@@ -197,7 +197,7 @@ fn trace_gaps_text(rows : Array[@report.Coverage]) -> String {
   let buf = StringBuilder()
   if link < core {
     buf.write_string(
-      "  Mihomo connection stream was down for \{@report.human_duration(core - link)} around this trace: exits shown as ? may be connections the core did carry\n",
+      "  Clash API snapshots unavailable for \{@report.human_duration(core - link)} around this trace: exits shown as ? may be connections the core did carry\n",
     )
   }
   if lost > 0L || dropped > 0L {
