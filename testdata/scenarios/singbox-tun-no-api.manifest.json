@@ -1,0 +1,118 @@
+{
+  "mode": "tun",
+  "recording": "singbox-tun-no-api.ndjson",
+  "scenarios": [
+    {
+      "name": "A1",
+      "pid": 1001,
+      "exit_code": 0,
+      "expect": [
+        {
+          "process": "curl.exe",
+          "entry": "tun",
+          "exit": "?",
+          "down_min": 8584,
+          "only": true
+        }
+      ]
+    },
+    {
+      "name": "B1",
+      "pid": 1002,
+      "exit_code": 0,
+      "expect": [
+        {
+          "process": "curl.exe",
+          "entry": "bypass",
+          "exit": "-",
+          "down_min": 8613,
+          "only": true
+        }
+      ]
+    },
+    {
+      "name": "B2",
+      "pid": 1003,
+      "exit_code": 0,
+      "expect": [
+        {
+          "process": "curl.exe",
+          "entry": "bypass",
+          "exit": "-",
+          "down_min": 8584,
+          "only": true
+        }
+      ]
+    },
+    {
+      "name": "A2",
+      "pid": 1004,
+      "exit_code": 0,
+      "expect": [
+        {
+          "process": "curl.exe",
+          "entry": "tun",
+          "exit": "?",
+          "down_min": 8584,
+          "only": true
+        }
+      ]
+    },
+    {
+      "name": "B3",
+      "pid": 1005,
+      "exit_code": 0,
+      "expect": [
+        {
+          "process": "curl.exe",
+          "entry": "bypass",
+          "exit": "-",
+          "down_min": 8584,
+          "only": true
+        }
+      ]
+    },
+    {
+      "name": "A3",
+      "pid": 1006,
+      "exit_code": 0,
+      "expect": [
+        {
+          "process": "curl.exe",
+          "entry": "tun",
+          "exit": "?",
+          "down_min": 8613,
+          "only": true
+        }
+      ]
+    },
+    {
+      "name": "A4",
+      "pid": 1007,
+      "exit_code": 0,
+      "expect": [
+        {
+          "process": "curl.exe",
+          "entry": "tun",
+          "exit": "?",
+          "down_min": 8584,
+          "only": true
+        }
+      ]
+    },
+    {
+      "name": "B4",
+      "pid": 1008,
+      "exit_code": 0,
+      "expect": [
+        {
+          "process": "curl.exe",
+          "entry": "bypass",
+          "exit": "-",
+          "down_min": 8613,
+          "only": true
+        }
+      ]
+    }
+  ]
+}

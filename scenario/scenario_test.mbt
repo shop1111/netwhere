@@ -167,3 +167,50 @@ async test "no controller: two sockets, same peer, only physical source diagnose
   assert_true(engine.proxy_present())
   assert_false(engine.flows()[0].inconsistent)
 }
+
+///|
+async test "sing-box TUN without API: captured sockets match live trace bytes and binding flags" {
+  guard scenario_dir() is Some(dir) else { fail("missing testdata/scenarios") }
+  let m = @scenario.parse_manifest(
+    @fs.read_file("\{dir}/singbox-tun-no-api.manifest.json").text(),
+  )
+  let rec = @ledger.parse_recording(
+    @fs.read_file("\{dir}/\{m.recording}").text(),
+  )
+  assert_eq(rec.header.controller, "")
+  assert_true(rec.records.iter().all(r => r is Net(_) || r is Route(_)))
+  let (engine, _) = @ledger.replay(rec)
+  let fs = engine.flows()
+  let causes = @scenario.diagnoses(m, rec)
+  // Order and lengths from the independent live SQLite trace.
+  let expected = [
+    (false, 8584L),
+    (true, 8613L),
+    (true, 8584L),
+    (false, 8584L),
+    (true, 8584L),
+    (false, 8613L),
+    (false, 8584L),
+    (true, 8613L),
+  ]
+  assert_eq(fs.length(), expected.length())
+  assert_eq(causes.length(), expected.length())
+  for i, f in fs {
+    let (bound, down) = expected[i]
+    assert_eq(f.up, 733L)
+    assert_eq(f.down, down)
+    assert_eq(f.bound_off_tun, bound)
+    assert_false(f.inconsistent)
+    if bound {
+      assert_eq(f.entry, Direct)
+      assert_eq(f.exit, NotProxied)
+      assert_eq(causes[i].1, [
+        "curl.exe tcp 203.0.113.7:443 bound-off-tun (certain)",
+      ])
+    } else {
+      assert_eq(f.entry, Tun)
+      assert_eq(f.exit, Unknown)
+      assert_eq(causes[i].1, [])
+    }
+  }
+}

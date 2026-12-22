@@ -101,6 +101,16 @@ why it bypassed the core (candidate causes; "likely" depends on what the program
 - 覆盖：按分钟记录采集进程是否在运行、内核连接是否断开、是否丢事件；`report` 末尾列出缺口。
 - sing-box：默认不报告进程，只靠源端口和时间窗口关联；多行日志按连接 id 拼接，并从日志学到每个出站标签的类型；`/configs` 不报告 TUN 时使用 Windows 路由证据。
 
+## 无 Clash API 的实机验证
+
+Windows 管理员 ETW 采集和独立录制同时运行，sing-box 1.14.4 只给一个公网地址添加 /32 路由。普通权限下交错发起 8 次 HTTPS 请求。4 次默认连接匹配 sing-box 入站日志，4 次绑定 WLAN 都诊断为 `bound-off-tun`。每次实时账本与录制的上下行字节分别相等。见[测试过程和逐条结果](testdata/scenarios/singbox-tun-no-api.md)。
+
+```powershell
+& $nw verify testdata\scenarios\singbox-tun-no-api.manifest.json
+```
+
+要彻底关闭 Clash API，在界面的设置里清空地址并保存，或在配置文件中设置 `"controller": ""`。省略该字段仍会尝试 `127.0.0.1:9090`。禁用后不请求 `/configs` 或订阅 WebSocket，不把主动禁用计为连接中断。若没有完整采集器，禁用 API 后 `trace` 会在启动命令前报错。独立录制可使用 `netwhered record --no-controller --out FILE`。
+
 ## TUN 识别与复用
 
 - 控制器明确报告 TUN 时，按设备名或地址匹配已启用的网卡。明确关闭时尊重该配置。
@@ -132,7 +142,7 @@ MoonBit 应用可用 `moon add shop1111/netwhere`，在 `moon.pkg` 导入 `"shop
 | 层 | 内容 | 已验证 / 已知误差 |
 |---|---|---|
 | 测量 | socket 字节数、进程 | TDH 逐字段对照 103,671 个字段无差异；20 MB 下载与内核计数差约 1 KB |
-| 判定 | 入口 | 4 份实录中 23 项通过，1 项下载超时，另测其重连事件；连接建立后的路由变化不追踪 |
+| 判定 | 入口 | 5 份实录中 31 项通过，1 项下载超时，另测其重连事件；连接建立后的路由变化不追踪 |
 | 关联 | 出口 | 每条连接标关联方式（快照 / 日志 / 歧义 / 未匹配）；`?`、`~` 单列 |
 | 推断 | 绕过原因 | 只给候选和依据 |
 | 估算 | 套餐消耗 | 给上下限；不含代理协议开销；倍率可能与机场计费不同 |
@@ -193,10 +203,10 @@ python -I scripts\sanitize_recording.py testdata\raw\tun.manifest.json testdata\
 ## 状态
 
 - Windows CI 跑 fmt、check、test、info、release 构建、离线示例及内嵌页面校验。
-- 实机录制（脱敏后在 `testdata/scenarios/`，`moon test` 回放）：FlClash 系统代理两份、TUN 一份，sing-box 1.14.4 代理端口一份，ETW 丢事件均为 0。`tun` 中 `curl-bound-physical` 当时退出码为 28，`verify` 跳过下载量检查。`cmd/netwhered/tun_wbtest.mbt` 用这份录制的重连事件和网卡信息测试实时分类代码，另有两项无控制器合成样例。
+- 实机录制（脱敏后在 `testdata/scenarios/`，`moon test` 回放）：FlClash 系统代理两份、TUN 一份，sing-box 1.14.4 代理端口和 TUN 各一份，ETW 丢事件均为 0。`tun` 中 `curl-bound-physical` 当时退出码为 28，`verify` 跳过下载量检查。`cmd/netwhered/tun_wbtest.mbt` 用这份录制的重连事件和网卡信息测试实时分类代码，另有两项无控制器合成样例。
 - 常驻开销（2 小时）：私有内存 6.6–8.6 MB，CPU 平均 0.52% 单核，31 万事件零丢失。
 - 托盘常驻私有内存约 2 MB；界面打开时整组进程（窗口加 WebView2）私有内存约 170 MB，关闭后 0.2 秒内全部退出。
-- 还没做：24 小时连续运行、sing-box TUN 模式实录。
+- 还没做：24 小时连续运行。
 
 ## 已知限制
 

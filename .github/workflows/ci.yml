@@ -56,6 +56,8 @@ jobs:
           $cli = '_build/native/release/build/shop1111/netwhere/cmd/netwhere/netwhere.exe'
           & $cli verify testdata/scenarios/no-api.manifest.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $cli verify testdata/scenarios/singbox-tun-no-api.manifest.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Embedded page is up to date
         run: |
           python -I scripts/embed_web.py --check
