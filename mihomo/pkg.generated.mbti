@@ -20,6 +20,8 @@ pub fn parse_conn_log(StringView) -> ConnLog?
 
 pub fn parse_log_message(StringView) -> LogMessage raise DecodeError
 
+pub fn parse_mihomo_file(StringView) -> (Int64, LocalDecision)?
+
 pub fn parse_rfc3339(StringView) -> Int64?
 
 pub fn parse_snapshot(StringView) -> Snapshot raise DecodeError

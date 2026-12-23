@@ -14,7 +14,7 @@ pub struct LogTail {
 
 ///|
 pub fn LogTail::attach(path : String) -> Result[LogTail, Int32] {
-  let state : FixedArray[Int64] = [-1L, 0L, 0L, 0L, 0L, 0L]
+  let state : FixedArray[Int64] = [-1L, 0L, 0L, 0L, 0L, 0L, 0L, 0L]
   ignore(nw_tail_chunk(path, state))
   if state[4] != 0L {
     return Err(state[4].to_int())
@@ -51,4 +51,54 @@ pub fn LogTail::poll(self : LogTail) -> Result[(Bool, Array[String]), Int32] {
     }
   }
   Ok((reset, lines))
+}
+
+///|
+/// Only file/directory options of supported same-user cores, no other arguments.
+pub extern "c" fn core_flags(pid : Int32) -> String = "nw_core_flags"
+
+///|
+#borrow(path, stamp)
+extern "c" fn nw_core_document(
+  path : String,
+  stamp : FixedArray[Int64],
+  read_text : Int32,
+) -> Bytes = "nw_core_document"
+
+///|
+pub fn core_document(path : String) -> (Int64, String)? {
+  if path.contains("\u{0}") || !path.to_lower().has_suffix(".json") {
+    return None
+  }
+  let stamp = FixedArray::make(1, 0L)
+  let bytes = nw_core_document(path, stamp, 1)
+  guard stamp[0] > 0L else { return None }
+  let text = @utf8.decode(bytes) catch { _ => return None }
+  Some((stamp[0], text.trim_start(chars="\u{feff}").to_owned()))
+}
+
+///|
+/// Auto-discovered candidates may not exist until the first request.
+/// Polling verifies their owner before reading even a single line.
+pub fn LogTail::for_core(
+  path : String,
+  pid : Int32,
+  started : Int64,
+) -> LogTail? {
+  if pid <= 0 || started <= 0L || path.contains("\u{0}") {
+    return None
+  }
+  Some({
+    path,
+    state: [-2L, 0L, 0L, 0L, 0L, 0L, pid.to_int64(), started, 0L, 0L, 0L],
+    line: [],
+    dropping: false,
+  })
+}
+
+///|
+pub fn core_stamp(path : String) -> Int64 {
+  let stamp = FixedArray::make(1, 0L)
+  ignore(nw_core_document(path, stamp, 0))
+  stamp[0]
 }

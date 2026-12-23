@@ -4,6 +4,7 @@ import {
   "shop1111/netwhere/store",
   "shop1111/netwhere/sys",
   "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
 }
 
 supported_targets = "native"

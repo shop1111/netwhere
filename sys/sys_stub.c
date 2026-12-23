@@ -5,6 +5,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <psapi.h>
+#include <shellapi.h>
 #include <sddl.h>
 #include <shlobj.h>
 #include <stdint.h>
@@ -13,6 +14,7 @@
 #include "moonbit.h"
 
 #pragma comment(lib, "advapi32.lib")
+#pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "psapi.lib")
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "uuid.lib")
@@ -254,9 +256,6 @@ int32_t nw_process_list(uint8_t *out, int32_t cap) {
   memcpy(out, &count, 4);
   return len;
 }
-
-#include <shellapi.h>
-#pragma comment(lib, "shell32.lib")
 
 // Starts file with params elevated (one UAC prompt), waits, returns its exit
 // code; -1223 when the user declined, -(error) on other failures.
@@ -571,15 +570,139 @@ int32_t nw_delete_file(moonbit_string_t path) {
   return (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND) ? 0 : (int32_t)err;
 }
 
-// One bounded read from an explicitly supplied log. State lives in the
+// Query only the launch options of a same-account supported core. Do not
+// expose command lines (which can contain credentials) to the UI or disk.
+typedef LONG (NTAPI *nw_query_process_t)(HANDLE, ULONG, PVOID, ULONG, PULONG);
+typedef LONG (NTAPI *nw_query_file_t)(HANDLE, PVOID, PVOID, ULONG, ULONG);
+
+moonbit_string_t nw_core_flags(int32_t pid) {
+  HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+  if (!h) return moonbit_make_string(0,0);
+  WCHAR image[1024], self[256], other[256];
+  DWORD len = 1024;
+  WCHAR *args = NULL;
+  int used = 0;
+  if (!QueryFullProcessImageNameW(h, 0, image, &len) ||
+      !token_info(h, NULL, other, 256) ||
+      !token_info(GetCurrentProcess(), NULL, self, 256) ||
+      wcscmp(self, other)) goto done;
+  const WCHAR *name = wcsrchr(image, L'\\');
+  if (!name) goto done;
+  name++;
+  const WCHAR *allowed[] = {L"sing-box.exe", L"xray.exe", L"v2ray.exe",
+      L"mihomo.exe", L"mihomo-windows-amd64.exe", L"clash.exe", L"clash-meta.exe",
+      L"verge-mihomo.exe", L"verge-mihomo-alpha.exe", L"flclashcore.exe", NULL};
+  int i = 0;
+  while (allowed[i] && _wcsicmp(allowed[i], name)) i++;
+  if (!allowed[i]) goto done;
+  nw_query_process_t query = (nw_query_process_t)GetProcAddress(
+      GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationProcess");
+  // ProcessCommandLineInformation. Limited query access, no process memory reads.
+  struct { USHORT length, cap; WCHAR *text; WCHAR data[32768]; } line = {0};
+  ULONG n = 0;
+  if (!query || query(h, 60, &line, sizeof(line), &n) < 0 ||
+      !line.text || (uintptr_t)line.text < (uintptr_t)&line ||
+      (uintptr_t)line.text > (uintptr_t)(&line+1) - line.length - 2) goto done;
+  line.text[line.length/2] = 0;
+  int count = 0;
+  LPWSTR *argv = CommandLineToArgvW(line.text, &count);
+  if (!argv) goto done;
+  args = calloc(32768, sizeof(WCHAR));
+  if (args) for (int j=1; j<count; j++) {
+    const WCHAR *keys[] = {L"-c", L"--config", L"-config", L"-f",
+        L"-D", L"--directory", L"-d", L"-C", L"--config-directory", L"-confdir", NULL};
+    for (int k=0; keys[k]; k++) {
+      size_t size = wcslen(keys[k]);
+      if (wcsncmp(argv[j],keys[k],size)) continue;
+      const WCHAR *v = NULL;
+      if (argv[j][size] == L'=') v = argv[j]+size+1;
+      else if (!argv[j][size] && j+1<count) v = argv[++j];
+      if (!v) continue;
+      if (!*v || wcspbrk(v,L"\r\n") || used+size+wcslen(v)+2 >= 32768) {
+        used = 0; j = count; break;
+      }
+      if (used) args[used++] = L'\n';
+      memcpy(args+used,keys[k],size*2); used += (int)size;
+      args[used++] = L'=';
+      size = wcslen(v);
+      memcpy(args+used,v,size*2); used += (int)size;
+      break;
+    }
+  }
+  LocalFree(argv);
+done:
+  CloseHandle(h);
+  moonbit_string_t result = used ? wide_to_mbt(args,used) : moonbit_make_string(0,0);
+  free(args);
+  return result;
+}
+
+// No discovery through UNC, devices, alternate streams, or junctions.
+static int nw_local_path(WCHAR *p) {
+  if (!p || wcslen(p)<4 || p[1]!=L':' || p[2]!=L'\\' ||
+      wcspbrk(p+2,L":/*?\"<>|") || wcsstr(p,L"\\..\\") || wcsstr(p,L"\\.\\"))
+    return 0;
+  WCHAR drive[]={p[0],L':',L'\\',0};
+  if (GetDriveTypeW(drive)!=DRIVE_FIXED) return 0;
+  for (WCHAR *q=p+3;;q++) {
+    if (*q && *q!=L'\\') continue;
+    WCHAR saved=*q;
+    *q = 0;
+    DWORD attrs=GetFileAttributesW(p);
+    *q=saved;
+    if (attrs==INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_REPARSE_POINT)) return 0;
+    if (!saved) return !(attrs & FILE_ATTRIBUTE_DIRECTORY);
+  }
+}
+
+// The process must actually have this file open. An old or unrelated
+// file of the same name is not evidence. Unsupported filesystems fail closed.
+static int nw_file_used_by(HANDLE h, DWORD pid) {
+  nw_query_file_t query = (nw_query_file_t)GetProcAddress(
+      GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationFile");
+  ULONG_PTR io[2]={0};
+  struct { ULONG count; ULONG_PTR ids[128]; } owners = {0};
+  if (!query || query(h,io,&owners,sizeof(owners),47)<0 || owners.count>128) return 0;
+  for (ULONG i=0;i<owners.count;i++) if (owners.ids[i]==pid) return 1;
+  return 0;
+}
+
+// Read a bounded JSON launch config. Return its last-write time from the
+// same handle. Never use a modified Xray config as proof of a live mapping.
+moonbit_bytes_t nw_core_document(moonbit_string_t path, int64_t *stamp, int32_t read_text) {
+  WCHAR *p = mbt_to_wide(path);
+  HANDLE h = nw_local_path(p) ? CreateFileW(p, GENERIC_READ,
+      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
+      FILE_FLAG_OPEN_REPARSE_POINT, NULL) : INVALID_HANDLE_VALUE;
+  free(p);
+  if (h==INVALID_HANDLE_VALUE) return moonbit_make_bytes(0,0);
+  BY_HANDLE_FILE_INFORMATION info;
+  moonbit_bytes_t out = NULL;
+  if (GetFileType(h)==FILE_TYPE_DISK && GetFileInformationByHandle(h,&info) &&
+      !(info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) &&
+      !info.nFileSizeHigh && info.nFileSizeLow && info.nFileSizeLow<=8388608) {
+    *stamp = ((int64_t)info.ftLastWriteTime.dwHighDateTime << 32) | info.ftLastWriteTime.dwLowDateTime;
+    if (*stamp > 0 && read_text) {
+      DWORD got=0;
+      out = moonbit_make_bytes(info.nFileSizeLow,0);
+      if (!ReadFile(h,out,info.nFileSizeLow,&got,NULL) || got!=info.nFileSizeLow) *stamp=0;
+    }
+  }
+  CloseHandle(h);
+  return out ? out : moonbit_make_bytes(0,0);
+}
+
+// One bounded read from a log. State lives in the
 // MoonBit tail object, so independent collectors never share a cursor.
-// state: offset (-1 initially), file id, volume, rotated, error, birth time.
+// state: offset, file id, volume, rotated, error, birth time, owner PID, process start.
 moonbit_bytes_t nw_tail_chunk(moonbit_string_t path, int64_t *state) {
   WCHAR *p = mbt_to_wide(path);
-  HANDLE h = p ? CreateFileW(p, GENERIC_READ,
+  DWORD owner = (DWORD)state[6];
+  int allowed = p && (!owner || nw_local_path(p));
+  HANDLE h = allowed ? CreateFileW(p, GENERIC_READ,
       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
-      OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL) : INVALID_HANDLE_VALUE;
-  DWORD err = p ? GetLastError() : ERROR_OUTOFMEMORY;
+      OPEN_EXISTING, owner ? FILE_FLAG_OPEN_REPARSE_POINT : FILE_ATTRIBUTE_NORMAL, NULL) : INVALID_HANDLE_VALUE;
+  DWORD err = allowed ? GetLastError() : ERROR_ACCESS_DENIED;
   free(p);
   state[3] = state[4] = 0;
   if (h == INVALID_HANDLE_VALUE) {
@@ -597,7 +720,29 @@ moonbit_bytes_t nw_tail_chunk(moonbit_string_t path, int64_t *state) {
   int64_t id = (int64_t)(((uint64_t)info.nFileIndexHigh << 32) | info.nFileIndexLow);
   int64_t birth = ((int64_t)info.ftCreationTime.dwHighDateTime << 32) | info.ftCreationTime.dwLowDateTime;
   int64_t size = ((int64_t)info.nFileSizeHigh << 32) | info.nFileSizeLow;
-  if (state[0] < 0) state[0] = size; // ignore history on attach
+  if (owner) {
+    // Asking Windows for every open PID is costly. Cache idle status only.
+    // No bytes are returned on this path; every append is verified afresh.
+    int64_t now = (int64_t)GetTickCount64();
+    if (state[8] && now - state[8] < 10000 && size == state[9] &&
+        (state[10] || (size == state[0] && id == state[1] &&
+          state[2] == info.dwVolumeSerialNumber && state[5] == birth))) {
+      state[4] = state[10];
+      CloseHandle(h);
+      return moonbit_make_bytes(0,0);
+    }
+    state[8] = now;
+    state[9] = size;
+    state[10] = 0;
+    if (nw_process_create_time((int32_t)owner) != state[7] ||
+        (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) || !nw_file_used_by(h,owner)) {
+      state[4] = state[10] = ERROR_NOT_READY;
+      CloseHandle(h);
+      return moonbit_make_bytes(0,0);
+    }
+  }
+  if (state[0] == -2) state[0] = size > 262144 ? size - 262144 : 0;
+  else if (state[0] < 0) state[0] = size; // ignore history on explicit attach
   else if (id != state[1] || state[2] != info.dwVolumeSerialNumber ||
            state[5] != birth || size < state[0]) {
     state[0] = 0;

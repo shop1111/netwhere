@@ -31,6 +31,7 @@ pub(all) struct UserRule {
 ///|
 #derive(Eq, Debug)
 pub(all) struct Config {
+  auto_logs : Bool
   controller : String
   secret : String
   rules : Array[UserRule]
@@ -41,6 +42,7 @@ pub(all) struct Config {
 ///|
 pub fn default() -> Config {
   {
+    auto_logs: true,
     controller: "127.0.0.1:9090",
     secret: "",
     rules: [],
@@ -186,13 +188,20 @@ pub fn parse(text : String) -> Config raise ConfigError {
     Some(Number(x, ..)) if x >= 1.0 && x <= 36500.0 => x.to_int()
     _ => raise ConfigError("retention_days must be 1..36500")
   }
-  { controller, secret, rules, multipliers, retention_days, }
+  let auto_logs = match m.get("auto_logs") {
+    Some(True) => true
+    Some(False) => false
+    None => true
+    _ => raise ConfigError("auto_logs must be a boolean")
+  }
+  { auto_logs, controller, secret, rules, multipliers, retention_days, }
 }
 
 ///|
 /// Pretty JSON for writing back (rules keep their order).
 pub fn Config::to_text(self : Config) -> String {
   let m = Map([])
+  m["auto_logs"] = Json::boolean(self.auto_logs)
   m["controller"] = Json::string(self.controller)
   m["secret"] = Json::string(self.secret)
   m["rules"] = Json::array(

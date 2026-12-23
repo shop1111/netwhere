@@ -33,3 +33,15 @@ pub fn save_config(dir : String, c : @config.Config) -> Result[Unit, String] {
     e => Err("cannot write \{path} (Win32 error \{e})")
   }
 }
+
+///|
+/// Ignore stale discovery data left by a previous collector.
+pub fn log_sources(dir : String, started : Int64) -> Json? {
+  guard read_text(dir + "\\log-sources.json") is Some(text) else { return None }
+  let j = @json.parse(text) catch { _ => return None }
+  guard j is { "started": String(s), "sources": Array(_), .. } &&
+    s == started.to_string() else {
+    return None
+  }
+  Some(j)
+}

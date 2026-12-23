@@ -22,7 +22,7 @@ priv struct Live {
   engine : @ledger.Engine
   mut rules : @rules.RuleSet
   mut config : @config.Config
-  mut config_mtime : Int64
+  mut config_mtime : (Int64, Int32)
   inbox : @mailbox.Inbox
   /// Confirmed command trees, scoped to this trace only.
   traces : Map[String, TraceScope]
@@ -146,9 +146,11 @@ async fn load_rules(
 async fn Live::check_config(self : Live) -> Unit {
   let path = self.dir + "\\config.json"
   let mtime = if @fs.exists(path) {
-    (@fs.mtime(path) catch { _ => (0L, 0) }).0
+    @fs.mtime(path) catch {
+      _ => (0L, 0)
+    }
   } else {
-    0L
+    (0L, 0)
   }
   if mtime == self.config_mtime {
     return
@@ -620,7 +622,7 @@ async fn run_collector(opts : RunOptions) -> Int32 {
     } else {
       @config.default()
     },
-    config_mtime: -1L,
+    config_mtime: (-1L, 0),
     inbox: @mailbox.Inbox::new(),
     traces: Map([]),
     paused: false,
@@ -664,6 +666,15 @@ async fn run_collector(opts : RunOptions) -> Int32 {
   if !elevated {
     live.note("degraded: not elevated, kernel network events unavailable")
   }
+  let auto_logs = fn() {
+    opts.inputs.discovery.tick(
+      live.config.auto_logs && !live.paused,
+      owner_sid,
+      (t, d, pid) => engine.on_local_decision(t, d, owner=pid),
+    )
+  }
+  auto_logs()
+  opts.inputs.discovery.publish(dir, live.started)
   let reader = @etw.Reader::new()
   let begun = @sys.now()
   let body = async fn() {
@@ -719,6 +730,7 @@ async fn run_collector(opts : RunOptions) -> Int32 {
               engine.on_local_decision(t, d)
             }
           })
+          auto_logs()
           live.read_mailbox()
           if live.stopping {
             break false
@@ -742,6 +754,8 @@ async fn run_collector(opts : RunOptions) -> Int32 {
             }
             live.heartbeat(if live.paused { "paused" } else { "running" })
             live.check_config()
+            auto_logs()
+            opts.inputs.discovery.publish(dir, live.started)
             if live.config.controller != ctl.addr ||
               live.config.secret != ctl.secret {
               break true
@@ -782,6 +796,8 @@ async fn run_collector(opts : RunOptions) -> Int32 {
   @etw.stop()
   live.feed(reader.drain_live(), devices)
   opts.inputs.drain((t, d) => if !live.paused { engine.on_local_decision(t, d) })
+  auto_logs()
+  opts.inputs.discovery.publish(dir, live.started)
   live.write_usage(9_000_000_000_000_000_000L, 0L)
   live.tick_coverage(@sys.now())
   live.write_coverage(@sys.now())

@@ -203,6 +203,13 @@ async fn record(opts : RecordOptions) -> Int32 {
       return 2
     }
   }
+  let owner_sid = @sys.current_user_sid()
+  let auto_logs = fn() {
+    opts.inputs.discovery.tick(true, owner_sid, (t, d, _) => {
+      rec.emit(LocalExit(t, d))
+    })
+  }
+  auto_logs()
   if opts.ready_file != "" {
     @fs.write_file(opts.ready_file, "ready")
   }
@@ -257,6 +264,7 @@ async fn record(opts : RecordOptions) -> Int32 {
       for ;; {
         @async.sleep(200)
         drain()
+        auto_logs()
         opts.inputs.drain((t, d) => rec.emit(LocalExit(t, d)))
         let now = @sys.now()
         if now - last_listeners > 5L * @ledger.ticks_per_second {
@@ -281,6 +289,7 @@ async fn record(opts : RecordOptions) -> Int32 {
   let loss = @etw.session_loss()
   @etw.stop()
   drain()
+  auto_logs()
   opts.inputs.drain((t, d) => rec.emit(LocalExit(t, d)))
   rec.flush(file)
   let stats = @etw.stats()

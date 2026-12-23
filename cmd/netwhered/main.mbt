@@ -4,10 +4,10 @@
 let usage : String =
   #|usage:
   #|  netwhered run [--data-dir DIR] [--secs N] [--decoder fast|shadow|tdh]
-  #|                 [--no-controller] [--sing-box-log FILE] [--xray-access FILE --xray-config FILE]
+  #|                 [--no-controller] [--no-auto-logs] [--sing-box-log FILE] [--xray-access FILE --xray-config FILE]
   #|  netwhered record --out FILE [--secs N] [--controller HOST:PORT | --no-controller] [--secret S]
   #|                   [--decoder shadow|fast|tdh] [--snapshot-ms N] [--note TEXT]
-  #|                   [--sing-box-log FILE] [--xray-access FILE --xray-config FILE]
+  #|                   [--no-auto-logs] [--sing-box-log FILE] [--xray-access FILE --xray-config FILE]
   #|                   [--stop-file PATH] [--ready-file PATH]
   #|
   #|  run      the collector (normally started at logon by a scheduled task);
@@ -24,7 +24,7 @@ async fn cmd_record(args : ArrayView[String]) -> Int32 {
       "--note", "--stop-file", "--ready-file", "--sing-box-log", "--xray-access",
       "--xray-config",
     ],
-    switches=["--no-controller"],
+    switches=["--no-controller", "--no-auto-logs"],
   ) catch {
     e => {
       println("record: \{e}\n\n\{usage}")
@@ -81,7 +81,7 @@ async fn cmd_run(args : ArrayView[String]) -> Int32 {
     with_value=[
       "--data-dir", "--secs", "--decoder", "--sing-box-log", "--xray-access", "--xray-config",
     ],
-    switches=["--detach", "--no-controller"],
+    switches=["--detach", "--no-controller", "--no-auto-logs"],
   ) catch {
     e => {
       println("run: \{e}")

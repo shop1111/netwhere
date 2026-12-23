@@ -85,3 +85,22 @@ test "reject duplicate Xray protocols" {
   }
   assert_false(ok)
 }
+
+///|
+test "Mihomo file logs distinguish DIRECT, node and rejected/unsupported lines" {
+  let prefix = "time=\"2026-12-24T00:04:31.923303500+08:00\" level=info msg=\"[TCP] 127.0.0.1:59600 --> 203.0.113.7:443 match Match using "
+  for
+    (name, kind) in [
+      ("DIRECT", "direct"),
+      ("REJECT", "block"),
+      ("hop-x", "proxy"),
+      ("Work[DIRECT]", "direct"),
+    ] {
+    let (t, l) = @mihomo.parse_mihomo_file(prefix + name + "\"").unwrap()
+    assert_eq(t, @mihomo.parse_rfc3339("2026-12-23T16:04:31.9233035Z").unwrap())
+    assert_eq((l.source_port, l.host, l.protocol), (59600, "203.0.113.7", kind))
+  }
+  for s in ["unrelated", prefix + "DIRECT", prefix + "PASS\""] {
+    assert_true(@mihomo.parse_mihomo_file(s) is None)
+  }
+}

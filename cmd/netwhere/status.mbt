@@ -28,6 +28,25 @@ async fn cmd_status(args : ArrayView[String]) -> Int32 {
           },
         )
         println("Clash API: \{h.core_link}")
+        if @control.log_sources(dir, h.started)
+          is Some({ "enabled": on, "sources": Array(rows), .. }) {
+          println("Automatic core logs: \{if on is True {"on"} else {"off"}}")
+          for row in rows {
+            if row
+              is {
+                "core": String(core),
+                "state": String(status),
+                "file": String(file),
+                "pid": Number(pid, ..),
+                "decisions": Number(n, ..),
+                ..
+              } {
+              println(
+                "  \{core} pid=\{pid.to_int()} \{status} \{file} decisions=\{n.to_int()}",
+              )
+            }
+          }
+        }
         println(
           "events: \{h.events}, dropped: \{h.dropped}, lost by ETW: \{h.events_lost}, live flows: \{h.flows}, memory: \{@report.human_bytes(h.private_bytes)}",
         )

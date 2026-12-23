@@ -166,6 +166,7 @@ priv struct FlowKey {
 ///|
 priv struct Flow {
   key : FlowKey
+  listener_pid : Int32
   listener : String
   image : String?
   entry : Entry
@@ -194,6 +195,7 @@ priv struct CoreInfo {
   outbound : String
   group : String
   rule : String
+  log_owner : Int32
   file_decision : @mihomo.LocalDecision?
   from_snapshot : Bool
   /// Last snapshot that still listed the connection (snapshots only).
@@ -391,11 +393,13 @@ pub fn Engine::on_net(self : Engine, e : NetEvent) -> Unit {
   let flow = match self.flows.get(key) {
     Some(f) => f
     None => {
+      let mut listener_pid = 0
       let mut listener = ""
       let (entry, bound_off_tun) = if e.peer.addr.is_loopback() {
         match (self.env.listener_pid)(e.peer.addr, e.peer.port) {
           Some(owner) if self.is_core(owner) &&
             !self.api_ports.contains(e.peer.port) => {
+            listener_pid = owner
             listener = base_name(self.core_pids[owner]).to_lower()
             (Some(ProxyPort), false)
           }
@@ -412,6 +416,7 @@ pub fn Engine::on_net(self : Engine, e : NetEvent) -> Unit {
       }
       let f : Flow = {
         key,
+        listener_pid,
         listener,
         image: self.image_of(e.pid),
         entry,
@@ -505,6 +510,7 @@ pub fn Engine::on_core_snapshot(
       } else {
         "\{c.rule}(\{c.rule_payload})"
       },
+      log_owner: 0,
       file_decision: None,
       from_snapshot: true,
       seen_until: t,
@@ -544,6 +550,7 @@ pub fn Engine::on_core_log(
     } else {
       "\{l.rule}(\{l.rule_payload})"
     },
+    log_owner: 0,
     file_decision: None,
     from_snapshot: false,
     seen_until: t,
@@ -557,6 +564,7 @@ pub fn Engine::on_local_decision(
   self : Engine,
   t : Ticks,
   d : @mihomo.LocalDecision,
+  owner~ : Int32 = 0,
 ) -> Unit {
   self.add_core_info(d.source_port, {
     t,
@@ -571,6 +579,7 @@ pub fn Engine::on_local_decision(
     outbound: d.tag,
     group: "",
     rule: "\{d.core}/\{d.protocol}",
+    log_owner: owner,
     file_decision: Some(d),
     from_snapshot: false,
     seen_until: t,
@@ -649,6 +658,9 @@ fn Engine::core_match(self : Engine, f : Flow) -> (CoreInfo?, MatchKind, Int64) 
     let overlaps = c.t - join_window <= f.last &&
       c.seen_until + join_window >= f.first
     if (c.from_snapshot && !overlaps) || (!c.from_snapshot && dt > join_window) {
+      continue
+    }
+    if f.entry == ProxyPort && c.log_owner != 0 && f.listener_pid != c.log_owner {
       continue
     }
     if c.file_decision is Some(d) && !local_matches(f, d, c.t) {

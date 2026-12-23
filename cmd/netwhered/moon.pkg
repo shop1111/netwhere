@@ -19,6 +19,7 @@ import {
   "moonbitlang/async/fs",
   "moonbitlang/async/signal",
   "moonbitlang/core/env",
+  "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/json",
   "moonbitlang/core/debug",
 }

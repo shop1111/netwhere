@@ -106,7 +106,7 @@ pub fn Engine::new(EngineEnv, cores? : Array[(Int32, String)], tun_prefixes? : A
 pub fn Engine::on_core_log(Self, Int64, @mihomo.ConnLog) -> Unit
 pub fn Engine::on_core_snapshot(Self, Int64, @mihomo.Snapshot) -> Unit
 pub fn Engine::on_dns(Self, DnsAnswer) -> Unit
-pub fn Engine::on_local_decision(Self, Int64, @mihomo.LocalDecision) -> Unit
+pub fn Engine::on_local_decision(Self, Int64, @mihomo.LocalDecision, owner? : Int32) -> Unit
 pub fn Engine::on_net(Self, NetEvent) -> Unit
 pub fn Engine::on_proc_start(Self, ProcStart) -> Unit
 pub fn Engine::on_proc_stop(Self, Int32) -> Unit

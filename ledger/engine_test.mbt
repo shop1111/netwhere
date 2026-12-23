@@ -752,3 +752,30 @@ test "file decisions require matching source, target, transport and time; no glo
   assert_eq(e.flows()[0].match_kind, Ambiguous)
   assert_eq(e.totals().ambiguous_exit, 100L)
 }
+
+///|
+test "identical core names cannot claim another PID's loopback listener" {
+  let h = header()
+  let e = run({ ..h, cores: [{ pid: core_pid, name: "xray.exe", }], }, [
+    curl_start(0L),
+    net(1L, 10, curl_pid, "127.0.0.1", 60231, "127.0.0.1", 7890, 120),
+  ])
+  let d : @mihomo.LocalDecision = {
+    core: "xray",
+    network: "tcp",
+    source: ipa("127.0.0.1"),
+    source_port: 60231,
+    host: "test.example",
+    port: 443,
+    protocol: "direct",
+    tag: "local-f",
+  }
+  e.on_local_decision(t0, d, owner=core_pid + 1)
+  assert_eq(e.flows()[0].exit, Unknown)
+  e.on_local_decision(
+    t0,
+    { ..d, protocol: "socks", tag: "via-x", },
+    owner=core_pid,
+  )
+  assert_eq(e.flows()[0].exit, Node("via-x"))
+}

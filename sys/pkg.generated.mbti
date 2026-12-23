@@ -12,6 +12,12 @@ pub fn child_wait(Int32) -> Bool
 
 pub fn command_line() -> String
 
+pub fn core_document(String) -> (Int64, String)?
+
+pub fn core_flags(Int32) -> String
+
+pub fn core_stamp(String) -> Int64
+
 pub fn create_shortcut(String, String, args? : String, icon? : String, description? : String) -> Int32
 
 pub fn current_pid() -> Int32
@@ -99,6 +105,7 @@ pub struct LogTail {
   // private fields
 }
 pub fn LogTail::attach(String) -> Result[Self, Int32]
+pub fn LogTail::for_core(String, Int32, Int64) -> Self?
 pub fn LogTail::poll(Self) -> Result[(Bool, Array[String]), Int32]
 
 #derive(Eq, @debug.Debug)

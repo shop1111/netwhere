@@ -30,6 +30,7 @@ pub impl Show for ConfigError
 // Types and methods
 #derive(Eq, @debug.Debug)
 pub(all) struct Config {
+  auto_logs : Bool
   controller : String
   secret : String
   rules : Array[UserRule]

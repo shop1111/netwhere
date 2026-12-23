@@ -3,6 +3,7 @@ package "shop1111/netwhere/control"
 
 import {
   "moonbitlang/core/debug",
+  "moonbitlang/core/json",
   "shop1111/netwhere/config",
   "shop1111/netwhere/mailbox",
   "shop1111/netwhere/store",
@@ -26,6 +27,8 @@ pub fn installed_tray(String) -> String
 pub fn installed_ui(String) -> String
 
 pub fn load_config(String) -> @config.Config raise @config.ConfigError
+
+pub fn log_sources(String, Int64) -> @json.Json?
 
 pub fn read_text(String) -> String?
 

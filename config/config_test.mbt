@@ -94,3 +94,15 @@ test "explicitly blank controller opts out; missing field retains the default" {
   assert_eq(off.controller, "")
   assert_eq(@config.parse(off.to_text()).controller, "")
 }
+
+///|
+test "auto discovery defaults on for existing users, explicit opt-out survives writes" {
+  assert_true(@config.parse("{}").auto_logs)
+  let c = @config.parse("{\"auto_logs\":false,\"controller\":\"\"}")
+  assert_false(c.auto_logs)
+  assert_eq(@config.parse(c.to_text()), c)
+  let ok = @config.parse("{\"auto_logs\":\"yes\"}").auto_logs catch {
+      _ => false
+    }
+  assert_false(ok)
+}

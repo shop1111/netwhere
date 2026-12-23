@@ -293,3 +293,21 @@ input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accen
 .c2 { background: var(--r2); } .s2 { fill: var(--r2); }
 .c3 { background: var(--r3); } .s3 { fill: var(--r3); }
 .c4 { background: var(--r4); } .s4 { fill: var(--r4); }
+
+/* Runtime log association, refreshed independently of the settings form. */
+.source-link { display:flex; justify-content:space-between; gap:12px; margin-top:16px; padding-top:12px; border-top:1px solid var(--border); font-size:13px; color:var(--ink-2); text-decoration:none; }
+.source-link span:last-child, .source-help summary { color:var(--accent); cursor:pointer; }
+.source-list { margin:4px 0 12px; font-size:13px; color:var(--ink-2); }
+.source-row { display:grid; grid-template-columns:minmax(155px,1fr) minmax(160px,2fr) auto; gap:12px; align-items:center; padding:12px 0; border-top:1px solid var(--border); }
+.source-row b { color:var(--ink); font-weight:600; }
+.source-pid { margin-left:8px; font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; }
+.source-file { overflow-wrap:anywhere; }
+.source-state { display:flex; align-items:center; gap:7px; font-variant-numeric:tabular-nums; }
+.source-state.ready .dot { background:var(--good); }
+.source-help { margin-top:10px; font-size:13px; color:var(--ink-2); line-height:1.7; }
+.source-help div { margin-top:6px; }
+.source-hint { padding-top:6px; }
+@media (max-width: 820px) {
+  .source-row { grid-template-columns:1fr auto; gap:6px; }
+  .source-file { grid-row:2; grid-column:1 / -1; }
+}

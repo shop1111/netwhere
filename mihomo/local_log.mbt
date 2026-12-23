@@ -194,3 +194,46 @@ pub fn ConnLogParser::feed_singbox_file(
     ),
   )
 }
+
+///|
+/// Mihomo logrus text output, including stdout redirected to a local file.
+pub fn parse_mihomo_file(line : StringView) -> (Int64, LocalDecision)? {
+  guard line.strip_prefix("time=\"") is Some(rest) &&
+    rest.find("\" level=info msg=") is Some(at) &&
+    parse_rfc3339(rest[:at]) is Some(t) else {
+    return None
+  }
+  let body = rest[at + 17:]
+  guard body.has_prefix("\"[TCP] ") || body.has_prefix("\"[UDP] ") else {
+    return None
+  }
+  let msg = @json.parse(body) catch { _ => return None }
+  guard msg is String(text) &&
+    parse_conn_log(text) is Some(l) &&
+    valid_endpoint(l.dest_host, l.dest_port) &&
+    l.source_port > 0 &&
+    l.source_port <= 65535 else {
+    return None
+  }
+  let protocol = match l.outbound {
+    "DIRECT" => "direct"
+    "REJECT" | "REJECT-DROP" => "block"
+    "" | "PASS" | "COMPATIBLE" | "GLOBAL" => return None
+    _ => "proxy"
+  }
+  Some(
+    (
+      t,
+      {
+        core: "mihomo",
+        network: l.network,
+        source: l.source,
+        source_port: l.source_port,
+        host: l.dest_host,
+        port: l.dest_port,
+        tag: l.outbound,
+        protocol,
+      },
+    ),
+  )
+}

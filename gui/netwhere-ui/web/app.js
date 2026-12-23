@@ -278,6 +278,10 @@ async function refreshStatus() {
   try {
     const st = await call("status");
     state.status = st;
+    const sources = $("#log-sources");
+    if (sources) sources.innerHTML = logSources(st);
+    const summary = $("#log-summary");
+    if (summary) summary.innerHTML = logSummary(st);
     const pill = $("#state-pill");
     pill.className = "pill " + st.phase;
     pill.querySelector(".pill-text").textContent = "采集" + PHASE_TEXT[st.phase] + (st.phase === "running" && st.degraded ? "（降级）" : "");
@@ -343,7 +347,7 @@ async function renderOverview(current) {
   h += `<div class="card"><h2>流量走向</h2>${shareBar(d.split, "share")}<div class="legend">` +
     ROUTES.map((r, i) => `<div class="item" title="${esc(r.help)}"><i class="chip c${i}"></i><div>
       <div class="name">${r.name}</div><div><span class="num">${bytes(d.split[i])}</span><span class="pct">${pct(d.split[i], t)}</span></div></div></div>`).join("") +
-    `</div>${cov ? `<div class="warnline">${esc(cov)}</div>` : ""}</div>`;
+    `</div><div id="log-summary">${logSummary(state.status || {})}</div>${cov ? `<div class="warnline">${esc(cov)}</div>` : ""}</div>`;
   h += `<div class="card"><h2>趋势<span class="spacer"></span><button class="link small" id="tl-table">显示数据</button></h2>
     ${legendKey()}<div class="chart" id="trend"></div><div id="tl-data" hidden></div></div>`;
   h += `<div class="card"><h2>应用<span class="spacer"></span>${d.apps_count > d.apps.length ? `<a class="link small" href="#detail">全部 ${d.apps_count} 个</a>` : ""}</h2>`;
@@ -547,6 +551,43 @@ async function renderRules(current, given) {
   });
 }
 
+// ---------- local exit evidence ----------
+function logSummary(st) {
+  if (st.phase !== "running" || !st.logs) return "";
+  const rows = st.logs.sources;
+  const active = rows.filter(r => r.state === "attached" || r.state === "manual");
+  const label = active.length ? "日志来源 · " + active.map(r => r.core).join("、") :
+    !st.logs.enabled ? "自动发现已关闭" : "暂无可用的内核日志";
+  return `<a class="source-link" href="#settings"><span>${esc(label)}</span><span>查看识别依据 →</span></a>`;
+}
+
+function logSources(st) {
+  if (st.phase === "paused") return "采集已暂停，恢复后重新检测。";
+  if (st.phase !== "running") return "启动采集后可查看日志来源。";
+  if (!st.logs) return "等待采集器上报日志状态。";
+  const {sources, enabled, allowed} = st.logs;
+  const reasons = {
+    config: "未找到可用的单文件配置",
+    changed: "配置已更改，请确认配置并重启内核",
+    "no-log": "未启用文件日志",
+    waiting: "等待内核写入可识别的日志文件",
+    attached: "已关联",
+    manual: "手动指定",
+  };
+  const result = sources.map(r => {
+    const ready = r.state === "attached";
+    const text = ready ? r.file : reasons[r.state] || "等待检测";
+    return `<div class="source-row">
+      <div><b>${esc(r.core)}</b>${r.pid ? `<span class="source-pid">PID ${Number(r.pid)}</span>` : ""}</div>
+      <span class="source-file">${esc(text)}</span>
+      <span class="source-state ${ready ? "ready" : ""}"><i class="dot"></i>${ready ? "已关联 · " + Number(r.decisions) + " 条决策" : r.state === "manual" ? "手动" : "未关联"}</span>
+    </div>`;
+  }).join("");
+  const hint = !allowed ? "启动参数已禁用自动发现。" : !enabled ? "自动发现已关闭。" :
+    !sources.length ? "暂未发现同一用户运行的受支持内核。" : "";
+  return result + (hint ? `<div class="source-hint">${hint}</div>` : "");
+}
+
 // ---------- settings ----------
 
 async function renderSettings(current) {
@@ -554,7 +595,14 @@ async function renderSettings(current) {
   const [s, st] = [await call("settings"), state.status || {}];
   if (!current()) return;
   const running = st.phase === "running" || st.phase === "paused";
-  let h = `<div class="card"><h2>采集进程</h2><dl class="kv">
+  let h = `<div class="card"><h2>本地日志与出口识别<span class="spacer"></span>
+    <label class="switch"><input type="checkbox" id="auto-logs" ${s.auto_logs ? "checked" : ""} ${st.logs && !st.logs.allowed ? "disabled" : ""}>自动发现</label></h2>
+    <div class="source-list" id="log-sources" aria-live="polite">${logSources(st)}</div>
+    <div class="note">每 5 秒更新。决策数指本次关联后解析的内核记录，包含中转连接。只有能匹配到应用的记录才用于判断代理或 DIRECT。</div>
+    <details class="source-help"><summary>未关联时如何处理</summary>
+    <div>sing-box 需开启带时间戳的 info 文件日志。Xray 需配置 access 日志和带标签的出站。Mihomo 可将输出写入工作目录中的 mihomo.log。发起一次请求后再查看状态。</div>
+    <div>仅检查当前用户的内核，不修改其配置。关闭自动发现不影响手动日志和 Clash API。缺少证据的流量仍显示为出口未知。</div></details></div>
+    <div class="card"><h2>采集进程</h2><dl class="kv">
     <dt>状态</dt><dd>${PHASE_TEXT[st.phase] || "-"}${st.detail && !running && st.phase !== "not-installed" ? `（${esc(st.detail)}）` : ""}</dd>`;
   if (running) {
     h += `<dt>模式</dt><dd>${st.degraded ? "降级：未提权，直连流量不完整" : "完整（Kernel-Network、DNS-Client、Kernel-Process）"}</dd>
@@ -590,6 +638,16 @@ async function renderSettings(current) {
       setTimeout(render, b.dataset.act === "stop" ? 0 : 5500);
     } catch (e) { fail(e); b.disabled = false; }
   }));
+  $("#auto-logs").addEventListener("change", async (e) => {
+    const box = e.target;
+    box.disabled = true;
+    try {
+      await call("settings_save", {auto_logs: box.checked});
+      toast("已保存，采集器将在 5 秒内更新");
+      setTimeout(refreshStatus, 5500);
+    } catch (err) { box.checked = !box.checked; fail(err); }
+    finally { box.disabled = false; }
+  });
   $("#autostart").addEventListener("change", async (e) => {
     try {
       await call("autostart", { on: e.target.checked });

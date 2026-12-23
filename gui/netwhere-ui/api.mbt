@@ -174,6 +174,10 @@ fn Api::status(self : Api) -> Json {
     let up_s = (h.updated - h.started) / 10_000_000L
     fields.push(("degraded", Json::boolean(h.degraded)))
     fields.push(("core_link", str(h.core_link)))
+    if (st.phase is Running || st.phase is Paused) &&
+      @control.log_sources(self.dir, h.started) is Some(logs) {
+      fields.push(("logs", logs))
+    }
     fields.push(("since", str(@report.format_local(h.started, self.offset))))
     fields.push(("pid", Json::number(h.pid.to_double())))
     fields.push(("events", num(h.events)))
@@ -410,6 +414,7 @@ fn Api::settings(self : Api) -> Json raise ApiError {
   let mult = c.multipliers.iter().collect()
   mult.sort_by((a, b) => a.0.compare(b.0))
   obj([
+    ("auto_logs", Json::boolean(c.auto_logs)),
     ("controller", str(c.controller)),
     ("has_secret", Json::boolean(c.secret != "")),
     ("retention_days", Json::number(c.retention_days.to_double())),
@@ -423,6 +428,12 @@ fn Api::settings(self : Api) -> Json raise ApiError {
 ///|
 fn Api::settings_save(self : Api, arg : Json) -> Json raise ApiError {
   let c = self.config()
+  let auto_logs = match arg {
+    { "auto_logs": True, .. } => true
+    { "auto_logs": False, .. } => false
+    { "auto_logs": _, .. } => raise ApiError("自动发现开关无效")
+    _ => c.auto_logs
+  }
   let controller = field_str_or(arg, "controller", c.controller)
     .trim()
     .to_owned()
@@ -454,7 +465,7 @@ fn Api::settings_save(self : Api, arg : Json) -> Json raise ApiError {
     }
     _ => c.multipliers
   }
-  self.save({ ..c, controller, secret, retention_days, multipliers, })
+  self.save({ ..c, auto_logs, controller, secret, retention_days, multipliers, })
   self.settings()
 }
 

@@ -3,6 +3,7 @@
 
 ///|
 priv struct FileInputs {
+  discovery : Discovery
   sing : @sys.LogTail?
   access : @sys.LogTail?
   protocols : Map[String, String]
@@ -54,6 +55,11 @@ async fn open_inputs(a : @cli.Args) -> FileInputs {
     println("following Xray access decisions")
   }
   {
+    discovery: Discovery::new(
+      !a.has("--no-auto-logs"),
+      sing is Some(_),
+      access is Some(_),
+    ),
     sing,
     access,
     protocols,
