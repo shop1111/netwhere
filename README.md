@@ -4,6 +4,7 @@
 
 - 通过 ETW 记录网络、DNS 和进程事件，包括短连接。只观测，不拦截、不抓包。
 - 没有 Clash API 也能识别承载外网路由的 TUN。默认[自动发现 sing-box、Xray 和 Mihomo 的本地日志](#无-clash-api-时判断出口)，有匹配记录时区分内核直连、代理转发和绕过。
+- 内核关闭 API 和文件日志时，自动[比对应用与内核的 TCP 连接](#没有-api-也没有日志时)，将可能直连和可能经代理分开展示。
 - 每个结论标明可信程度（见[可信边界](#可信边界)）。
 - 托盘图标和图形界面：今日流量、趋势、按应用 / 域名 / 节点逐级展开、待归类、规则和设置。
 - MoonBit（native）编写，C 只用于调用 Windows API；界面是手写的 HTML/CSS/JS，跑在 WebView2 里。
@@ -79,7 +80,7 @@ why it bypassed the core (candidate causes; "likely" depends on what the program
 
 | 页面 | 内容 |
 |---|---|
-| 概览 | 总流量、套餐估算区间、五类走向（经节点 / 内核直连 / 出口未知 / 绕过 / 局域网）、趋势图、应用排行、覆盖缺口 |
+| 概览 | 总流量、套餐估算区间、五类走向（经节点 / 内核直连 / 出口未知 / 绕过 / 局域网）、TCP 出口推断、趋势图、应用排行、覆盖缺口 |
 | 明细 | 按应用、域名、进程、节点、入口分组，点一行继续细分 |
 | 节点与套餐 | 各节点流量、倍率（可改）、套餐消耗 |
 | 待归类 | 未归类的进程和域名，一键归类为规则 |
@@ -93,6 +94,7 @@ why it bypassed the core (candidate causes; "likely" depends on what the program
 |---|---|---|
 | 入口 | `proxy-port` / `tun` / `bypass`（有已知内核或活动 TUN，但走直连）/ `direct`（两者都未检测到）/ `lan` | 回环端口的监听者；本地地址是否为 TUN 单播地址；`GetBestRoute2` |
 | 出口 | 节点 / `DIRECT` / `REJECT` / `?` / `~` | API 快照和日志，或带时间戳的本地内核决策 |
+| 推断 | `DIRECT (inferred)` / `PROXY (inferred)` | Windows TCP 连接、收发长度和时间，不计作已确认出站 |
 
 - 只记应用一侧的 socket；内核在回环和 TUN 上的流量是镜像，不重复计。字节数含 TLS 和 HTTP 开销。
 - 域名：内核报告的 host > 本进程 DNS 应答 > 全机 DNS 应答。
@@ -100,6 +102,35 @@ why it bypassed the core (candidate causes; "likely" depends on what the program
 - 套餐估算：节点流量 × 倍率（`config.json` 或节点名里的 `2x` 等）；有 `?`/`~` 流量时给出上下限。
 - 覆盖：按分钟记录采集进程是否在运行、内核连接是否断开、是否丢事件；`report` 末尾列出缺口。
 - sing-box：默认不报告进程，只靠源端口和时间窗口关联；多行日志按连接 id 拼接，并从日志学到每个出站标签的类型；`/configs` 不报告 TUN 时使用 Windows 路由证据。
+
+## 没有 API 也没有日志时
+
+0.9.0 起，完整采集器默认尝试从 Windows ETW 推断已结束的短 TCP 连接。无需输入节点列表。工具只看连接元数据和长度，不读取请求正文或解密流量。优先采用内核决策，遇到互相冲突的决策不以推断覆盖。
+
+打开 **概览 → TCP 出口推断**，查看按进程和中转地址汇总的前 10 项。有推断才显示此表。命令行 `netwhere report` 展示同类汇总，`trace` 显示单次请求的内核 PID、对端和收发轮次。若要排除控制器和日志输入，可在独立管理员终端运行第一条命令，其余在同一账户的普通 PowerShell 中运行。
+
+```powershell
+.\netwhered.exe run --no-controller --no-auto-logs --data-dir "$env:TEMP\nw-etw"
+
+.\netwhere.exe trace --data-dir "$env:TEMP\nw-etw" -- curl.exe -4 --noproxy "*" -o NUL https://www.baidu.com/robots.txt
+.\netwhere.exe report --data-dir "$env:TEMP\nw-etw" --today
+.\netwhere.exe stop --data-dir "$env:TEMP\nw-etw"
+```
+
+| 显示 | 依据 |
+|---|---|
+| `DIRECT (inferred)` | 找到唯一的内核接收和出站连接，应用与外连双向收发序列一致。TUN 另要求目标 IP 和端口一致。SOCKS 入口没有原始目标，依据去掉握手后的流量推断，可信度较低 |
+| `PROXY (inferred) 127.0.0.1:31521` | 观察到另一个本地代理内核接收了中转连接，并经独立出站连接转发了匹配的请求与响应。远端非回环连接只在出现可识别的 SOCKS5 握手长度序列并且后续数据吻合时推断 |
+| `?` | 缺少完整证据、候选冲突或协议不支持。进入 TUN 本身不能证明用了代理 |
+| `bypass / -` | 应用绕过内核。若绑定物理地址且默认路由指向 TUN，另显示 `bound-off-tun` |
+
+**推断的边界。** 字节长度可能碰巧相同，观察到的中转地址也不等于订阅中的节点名或最终公网出口。当前只覆盖能观察到内核 Accept 的 TUN 栈或握手形状可识别的 SOCKS5 入口。需要两端完整的 TCP 开始和结束事件，至少 4 段交替收发，双向各至少 64 B，最多 64 段、30 秒。长连接在此前可能已有流量按未知写入，不回填历史。复用隧道、远程加密代理、UDP、纯用户态无镜像的 TUN 和密集并发可能保持未知。推断的字节仍归入“出口未知”，只影响套餐估计上限，不计入已确认节点。
+
+[实机报告与配置](testdata/scenarios/tcp-evidence.md)包含三内核对照和复测方法。无需管理员权限即可重放 20 条脱敏实录。
+
+```powershell
+.\netwhere.exe verify testdata\scenarios\tcp-evidence.manifest.json
+```
 
 ## 无 Clash API 时判断出口
 
@@ -197,7 +228,7 @@ MoonBit 应用可用 `moon add shop1111/netwhere`，在 `moon.pkg` 导入 `"shop
 |---|---|---|
 | 测量 | socket 字节数、进程 | TDH 逐字段对照 103,671 个字段无差异；20 MB 下载与内核计数差约 1 KB |
 | 判定 | 入口 | 5 份实录中 31 项通过，1 项下载超时，另测其重连事件；连接建立后的路由变化不追踪 |
-| 关联 | 出口 | 每条连接标关联方式（快照 / 日志 / 歧义 / 未匹配）；`?`、`~` 单列 |
+| 关联 | 出口 | 每条连接标关联方式（快照 / 日志 / TCP 推断 / 歧义 / 未匹配）；`?`、`~` 单列 |
 | 推断 | 绕过原因 | 只给候选和依据 |
 | 估算 | 套餐消耗 | 给上下限；不含代理协议开销；倍率可能与机场计费不同 |
 | 覆盖 | 缺口 | 有缺口时字节数是下限 |

@@ -1,0 +1,286 @@
+{
+  "mode": "tun",
+  "recording": "tcp-evidence.ndjson",
+  "scenarios": [
+    {
+      "name": "D1",
+      "pid": 1001,
+      "exit_code": 0,
+      "expect": [
+        {
+          "process": "curl.exe",
+          "entry": "tun",
+          "exit": "DIRECT (inferred)",
+          "down_min": 8584,
+          "only": true
+        }
+      ]
+    },
+    {
+      "name": "P1",
+      "pid": 1002,
+      "exit_code": 0,
+      "expect": [
+        {
+          "process": "curl.exe",
+          "entry": "tun",
+          "exit": "PROXY (inferred) 127.0.0.1:31521",
+          "down_min": 8613,
+          "only": true
+        }
+      ]
+    },
+    {
+      "name": "X1",
+      "pid": 1003,
+      "exit_code": 0,
+      "expect": [
+        {
+          "process": "curl.exe",
+          "entry": "proxy-port",
+          "exit": "DIRECT (inferred)",
+          "down_min": 8625,
+          "only": true
+        }
+      ]
+    },
+    {
+      "name": "B1",
+      "pid": 1004,
+      "exit_code": 0,
+      "expect": [
+        {
+          "process": "curl.exe",
+          "entry": "bypass",
+          "exit": "-",
+          "down_min": 8584,
+          "only": true
+        }
+      ]
+    },
+    {
+      "name": "Y1",
+      "pid": 1005,
+      "exit_code": 0,
+      "expect": [
+        {
+          "process": "curl.exe",
+          "entry": "proxy-port",
+          "exit": "PROXY (inferred) 127.0.0.1:31523",
+          "down_min": 8625,
+          "only": true
+        }
+      ]
+    },
+    {
+      "name": "M1",
+      "pid": 1006,
+      "exit_code": 0,
+      "expect": [
+        {
+          "process": "curl.exe",
+          "entry": "proxy-port",
+          "exit": "DIRECT (inferred)",
+          "down_min": 8625,
+          "only": true
+        }
+      ]
+    },
+    {
+      "name": "N1",
+      "pid": 1007,
+      "exit_code": 0,
+      "expect": [
+        {
+          "process": "curl.exe",
+          "entry": "proxy-port",
+          "exit": "PROXY (inferred) 127.0.0.1:31521",
+          "down_min": 8625,
+          "only": true
+        }
+      ]
+    },
+    {
+      "name": "E1",
+      "pid": 1008,
+      "exit_code": 0,
+      "expect": [
+        {
+          "process": "curl.exe",
+          "entry": "proxy-port",
+          "exit": "PROXY (inferred) 127.0.0.1:31529",
+          "down_min": 8625,
+          "only": true
+        }
+      ]
+    },
+    {
+      "name": "P2",
+      "pid": 1009,
+      "exit_code": 0,
+      "expect": [
+        {
+          "process": "curl.exe",
+          "entry": "tun",
+          "exit": "PROXY (inferred) 127.0.0.1:31521",
+          "down_min": 8584,
+          "only": true
+        }
+      ]
+    },
+    {
+      "name": "P3",
+      "pid": 1010,
+      "exit_code": 0,
+      "expect": [
+        {
+          "process": "curl.exe",
+          "entry": "tun",
+          "exit": "PROXY (inferred) 127.0.0.1:31521",
+          "down_min": 8584,
+          "only": true
+        }
+      ]
+    },
+    {
+      "name": "Y2",
+      "pid": 1011,
+      "exit_code": 0,
+      "expect": [
+        {
+          "process": "curl.exe",
+          "entry": "proxy-port",
+          "exit": "PROXY (inferred) 127.0.0.1:31523",
+          "down_min": 8625,
+          "only": true
+        }
+      ]
+    },
+    {
+      "name": "B2",
+      "pid": 1012,
+      "exit_code": 0,
+      "expect": [
+        {
+          "process": "curl.exe",
+          "entry": "bypass",
+          "exit": "-",
+          "down_min": 8613,
+          "only": true
+        }
+      ]
+    },
+    {
+      "name": "X2",
+      "pid": 1013,
+      "exit_code": 0,
+      "expect": [
+        {
+          "process": "curl.exe",
+          "entry": "proxy-port",
+          "exit": "DIRECT (inferred)",
+          "down_min": 8625,
+          "only": true
+        }
+      ]
+    },
+    {
+      "name": "X3",
+      "pid": 1014,
+      "exit_code": 0,
+      "expect": [
+        {
+          "process": "curl.exe",
+          "entry": "proxy-port",
+          "exit": "DIRECT (inferred)",
+          "down_min": 8625,
+          "only": true
+        }
+      ]
+    },
+    {
+      "name": "Y3",
+      "pid": 1015,
+      "exit_code": 0,
+      "expect": [
+        {
+          "process": "curl.exe",
+          "entry": "proxy-port",
+          "exit": "PROXY (inferred) 127.0.0.1:31523",
+          "down_min": 8596,
+          "only": true
+        }
+      ]
+    },
+    {
+      "name": "D2",
+      "pid": 1016,
+      "exit_code": 0,
+      "expect": [
+        {
+          "process": "curl.exe",
+          "entry": "tun",
+          "exit": "DIRECT (inferred)",
+          "down_min": 8584,
+          "only": true
+        }
+      ]
+    },
+    {
+      "name": "D3",
+      "pid": 1017,
+      "exit_code": 0,
+      "expect": [
+        {
+          "process": "curl.exe",
+          "entry": "tun",
+          "exit": "DIRECT (inferred)",
+          "down_min": 8613,
+          "only": true
+        }
+      ]
+    },
+    {
+      "name": "N2",
+      "pid": 1018,
+      "exit_code": 0,
+      "expect": [
+        {
+          "process": "curl.exe",
+          "entry": "proxy-port",
+          "exit": "PROXY (inferred) 127.0.0.1:31521",
+          "down_min": 8625,
+          "only": true
+        }
+      ]
+    },
+    {
+      "name": "M2",
+      "pid": 1019,
+      "exit_code": 0,
+      "expect": [
+        {
+          "process": "curl.exe",
+          "entry": "proxy-port",
+          "exit": "DIRECT (inferred)",
+          "down_min": 8625,
+          "only": true
+        }
+      ]
+    },
+    {
+      "name": "E2",
+      "pid": 1020,
+      "exit_code": 0,
+      "expect": [
+        {
+          "process": "curl.exe",
+          "entry": "proxy-port",
+          "exit": "PROXY (inferred) 127.0.0.1:31529",
+          "down_min": 8625,
+          "only": true
+        }
+      ]
+    }
+  ]
+}

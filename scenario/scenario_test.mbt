@@ -294,3 +294,47 @@ async test "no controller: verify manual and auto logs against real bytes and re
     }
   }
 }
+
+///|
+async test "no controller or logs: independent TCP evidence, no double count, fail closed on missing legs" {
+  guard scenario_dir() is Some(dir) else { fail("missing testdata/scenarios") }
+  let rec = @ledger.parse_recording(
+    @fs.read_file("\{dir}/tcp-evidence.ndjson").text(),
+  )
+  assert_eq(rec.header.controller, "")
+  assert_true(rec.records.iter().all(r => r is Net(_) || r is Route(_)))
+  let (e, _) = @ledger.replay(@ledger.parse_recording(rec.to_text()))
+  let fs = e.flows()
+  assert_eq(fs.length(), 20)
+  let direct = fs.filter(f => f.exit == LikelyDirect)
+  let proxy = fs.filter(f => f.exit is LikelyProxy(_))
+  assert_eq(direct.length(), 8)
+  assert_eq(proxy.length(), 10)
+  assert_eq(fs.filter(f => f.bound_off_tun && f.exit == NotProxied).length(), 2)
+  assert_true(
+    fs
+    .iter()
+    .all(f => {
+      f.match_kind == (if f.bound_off_tun { NoMatch } else { TcpEvidence })
+    }),
+  )
+  assert_eq(direct.fold(init=0L, (n, f) => n + f.up + f.down), 74840L)
+  assert_eq(proxy.fold(init=0L, (n, f) => n + f.up + f.down), 93555L)
+  // Remove the receiving core's final egress from the two encrypted relays.
+  // The local port alone cannot attest forwarding.
+  let (missing, _) = @ledger.replay({
+    ..rec,
+    records: rec.records.filter(r => {
+      !(r is Net(n) && n.pid == 202 && n.dport == 443)
+    }),
+  })
+  for pid in [1008, 1020] {
+    assert_eq(e.flows_of([pid])[0].exit, LikelyProxy("127.0.0.1:31529"))
+    assert_eq(missing.flows_of([pid])[0].exit, Unknown)
+  }
+  let (blind, _) = @ledger.replay({
+    ..rec,
+    records: rec.records.filter(r => !(r is Net(n) && n.pid < 1000)),
+  })
+  assert_eq(blind.flows().filter(f => f.exit == Unknown).length(), 18)
+}
