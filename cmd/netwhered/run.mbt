@@ -7,6 +7,8 @@
 
 ///|
 priv struct RunOptions {
+  inputs : FileInputs
+  no_controller : Bool
   data_dir : String
   secs : Int32
   decoder : @etw.Decoder
@@ -14,6 +16,7 @@ priv struct RunOptions {
 
 ///|
 priv struct Live {
+  no_controller : Bool
   dir : String
   db : @store.Db
   engine : @ledger.Engine
@@ -154,6 +157,7 @@ async fn Live::check_config(self : Live) -> Unit {
   let text = read_text(path).unwrap_or("")
   match (Ok(@config.parse(text)) catch { e => Err(e) }) {
     Ok(c) => {
+      let c = if self.no_controller { { ..c, controller: "", } } else { c }
       self.config = c
       // The controller port is the core's API, not a proxy inbound.
       self.engine.set_api_ports(
@@ -317,7 +321,22 @@ async fn Live::read_mailbox(self : Live) -> Unit {
         self.note("mailbox: ignored \{name}: \{why}")
     }
   }
-  self.apply_effects(self.inbox.tick(now, self.checks()))
+  let effects = self.inbox.tick(now, self.checks(), tail_ready=r => {
+    if self.degraded {
+      return true
+    }
+    guard self.traces.get(r.id) is Some(scope) else { return true }
+    if scope.tail_ready(now) {
+      return true
+    }
+    if !scope.retried {
+      scope.retried = true
+      let code = @etw.flush()
+      self.note("trace \{r.id}: waiting for delayed events, flush=\{code}")
+    }
+    false
+  })
+  self.apply_effects(effects)
 }
 
 ///|
@@ -326,9 +345,16 @@ fn Live::feed(
   events : Array[@etw.LiveEvent],
   devices : @ledger.DeviceMap,
 ) -> Unit {
+  let delivered = @sys.now()
   for ev in events {
     match ev {
-      NetE(e) => if !self.paused { self.engine.on_net(e) }
+      NetE(e) =>
+        if !self.paused {
+          self.engine.on_net(e)
+          for _, scope in self.traces {
+            scope.network(e, delivered)
+          }
+        }
       OtherE(Dns(raw)) =>
         if @ledger.normalize_dns(raw) is Some(a) {
           self.engine.on_dns(a)
@@ -343,6 +369,9 @@ fn Live::feed(
       OtherE(ProcStop(p)) => {
         self.engine.on_proc_stop(p.pid)
         for _, scope in self.traces {
+          if scope.contains(p.pid, p.t) {
+            scope.last_delivery = delivered
+          }
           scope.stop(p.pid, p.t)
         }
       }
@@ -585,7 +614,12 @@ async fn run_collector(opts : RunOptions) -> Int32 {
     db,
     engine,
     rules: @rules.RuleSet::new(),
-    config: @config.default(),
+    no_controller: opts.no_controller,
+    config: if opts.no_controller {
+      { ..@config.default(), controller: "", }
+    } else {
+      @config.default()
+    },
     config_mtime: -1L,
     inbox: @mailbox.Inbox::new(),
     traces: Map([]),
@@ -680,6 +714,11 @@ async fn run_collector(opts : RunOptions) -> Int32 {
         for ;; {
           @async.sleep(200)
           live.feed(reader.drain_live(), devices)
+          opts.inputs.drain((t, d) => {
+            if !live.paused {
+              engine.on_local_decision(t, d)
+            }
+          })
           live.read_mailbox()
           if live.stopping {
             break false
@@ -698,6 +737,9 @@ async fn run_collector(opts : RunOptions) -> Int32 {
             last_usage = now
           }
           if now - last_hb >= 5L * sec {
+            if opts.inputs.warning != "" {
+              live.last_error = opts.inputs.warning
+            }
             live.heartbeat(if live.paused { "paused" } else { "running" })
             live.check_config()
             if live.config.controller != ctl.addr ||
@@ -739,6 +781,7 @@ async fn run_collector(opts : RunOptions) -> Int32 {
   live.feed(reader.drain_live(), devices)
   @etw.stop()
   live.feed(reader.drain_live(), devices)
+  opts.inputs.drain((t, d) => if !live.paused { engine.on_local_decision(t, d) })
   live.write_usage(9_000_000_000_000_000_000L, 0L)
   live.tick_coverage(@sys.now())
   live.write_coverage(@sys.now())

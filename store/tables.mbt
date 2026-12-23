@@ -351,7 +351,7 @@ pub(all) struct TraceFlow {
   up : Int64
   down : Int64
   inconsistent : Bool
-  /// "snapshot" | "log" | "ambiguous" | "none" (MatchKind)
+  /// "snapshot" | "log" | "local-log" | "ambiguous" | "none" (MatchKind)
   match_kind : String
   bound_off_tun : Bool
 }

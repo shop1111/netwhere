@@ -714,3 +714,41 @@ test "reuse of both PID and socket tuple keeps owners, paths and bytes separate"
   ])
   assert_eq(e.usage_rows(@rules.RuleSet::new()).length(), 2)
 }
+
+///|
+test "file decisions require matching source, target, transport and time; no global tag learning" {
+  let d : @mihomo.LocalDecision = {
+    core: "sing-box",
+    network: "tcp",
+    source: ipa("198.18.0.1"),
+    source_port: 54375,
+    host: "203.0.113.7",
+    port: 443,
+    protocol: "socks",
+    tag: "DIRECT",
+  }
+  let e = run(header(tun=true), [
+    curl_start(0L),
+    net(1L, 10, curl_pid, "198.18.0.1", 54375, "203.0.113.7", 443, 100),
+    net(2L, 10, curl_pid, "198.18.0.1", 54376, "203.0.113.7", 443, 200),
+  ])
+  for
+    bad in [
+      { ..d, network: "udp", },
+      { ..d, source: ipa("192.0.2.2"), },
+      { ..d, host: "203.0.113.8", },
+      { ..d, port: 8443, },
+    ] {
+    e.on_local_decision(t0, bad)
+  }
+  e.on_local_decision(t0 - 2L * sec, d)
+  e.on_local_decision(t0 + 3L * sec, d)
+  assert_eq(e.flows()[0].exit, Unknown)
+  e.on_local_decision(t0, d)
+  e.on_local_decision(t0, { ..d, source_port: 54376, protocol: "direct", })
+  assert_eq(e.flows().map(f => f.exit), [Node("DIRECT"), CoreDirect])
+  assert_eq(e.flows()[0].match_kind, LocalLog)
+  e.on_local_decision(t0, { ..d, protocol: "direct", })
+  assert_eq(e.flows()[0].match_kind, Ambiguous)
+  assert_eq(e.totals().ambiguous_exit, 100L)
+}

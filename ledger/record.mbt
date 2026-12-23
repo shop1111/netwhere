@@ -85,6 +85,7 @@ pub(all) enum Record {
   ProcStop(ProcStop)
   MihomoSnapshot(Ticks, Json)
   MihomoLog(Ticks, String)
+  LocalExit(Ticks, @mihomo.LocalDecision)
   Route(RouteFact)
   Listeners(Ticks, Array[Listener])
 }
@@ -242,6 +243,19 @@ pub fn Record::to_line(self : Record, t0 : Ticks) -> String {
       ])
     MihomoSnapshot(t, body) =>
       obj([("k", Json::string("msnap")), ("t", off(t)), ("body", body)])
+    LocalExit(t, d) =>
+      obj([
+        ("k", Json::string("exit")),
+        ("t", off(t)),
+        ("core", Json::string(d.core)),
+        ("net", Json::string(d.network)),
+        ("sa", Json::string(d.source.to_string())),
+        ("sp", num(d.source_port)),
+        ("host", Json::string(d.host)),
+        ("dp", num(d.port)),
+        ("tag", Json::string(d.tag)),
+        ("protocol", Json::string(d.protocol)),
+      ])
     MihomoLog(t, line) =>
       obj([
         ("k", Json::string("mlog")),
@@ -516,6 +530,17 @@ fn parse_record(f : Fields, t0 : Ticks) -> Record raise RecordError {
         exit_code: f.int("code"),
       })
     "msnap" => MihomoSnapshot(f.off("t", t0), f.get("body"))
+    "exit" =>
+      LocalExit(f.off("t", t0), {
+        core: f.str("core"),
+        network: f.str("net"),
+        source: f.ip("sa"),
+        source_port: f.int("sp"),
+        host: f.str("host"),
+        port: f.int("dp"),
+        tag: f.str("tag"),
+        protocol: f.str("protocol"),
+      })
     "mlog" => MihomoLog(f.off("t", t0), f.str("line"))
     "route" =>
       Route({

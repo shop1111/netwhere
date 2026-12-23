@@ -111,7 +111,7 @@ test "coverage: missing minutes, link down and lost events are reported" {
     @report.coverage_text(c),
     content=(
       #|  collector ran 2 min 0 s of 3 min 0 s (66.6%); traffic outside that time is not counted
-      #|  Clash API snapshots unavailable for 40 s; traffic entering the core then has exit unknown
+      #|  Clash API snapshots unavailable for 40 s; exits need log evidence during this gap
       #|  events lost: 3 by ETW, 0 by the collector queue; byte counts are a lower bound
       #|
     ),

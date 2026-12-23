@@ -24,9 +24,13 @@ pub fn parse_rfc3339(StringView) -> Int64?
 
 pub fn parse_snapshot(StringView) -> Snapshot raise DecodeError
 
+pub fn parse_xray_access(StringView, Map[String, String], Int32) -> (Int64, LocalDecision)?
+
 pub fn process_name_of_path(String) -> String
 
 pub fn split_chain(StringView) -> (String, String)
+
+pub fn xray_protocols(String) -> Map[String, String] raise DecodeError
 
 // Errors
 #derive(@debug.Debug)
@@ -77,6 +81,7 @@ pub struct ConnLogParser {
   // private fields
 }
 pub fn ConnLogParser::feed(Self, StringView) -> ConnLog?
+pub fn ConnLogParser::feed_singbox_file(Self, StringView) -> (Int64, LocalDecision)?
 pub fn ConnLogParser::new() -> Self
 
 #derive(Eq, @debug.Debug)
@@ -86,6 +91,18 @@ pub(all) struct CoreConfig {
   tun_enabled : Bool
   tun_device : String
   tun_prefixes : Array[@netaddr.Cidr]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct LocalDecision {
+  core : String
+  network : String
+  source : @netaddr.IpAddr
+  source_port : Int32
+  host : String
+  port : Int32
+  tag : String
+  protocol : String
 }
 
 #derive(Eq, @debug.Debug)

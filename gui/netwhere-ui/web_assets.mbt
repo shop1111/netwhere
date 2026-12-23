@@ -626,7 +626,7 @@ let web_assets : Map[String, String] = Map([
       #|  if (c.none) return "这段时间没有覆盖记录，无法排除缺口。";
       #|  const parts = [];
       #|  if (c.collector < c.span) parts.push(`采集进程只运行了 ${duration(c.collector)}（共 ${duration(c.span)}），其余时间的流量没有记录`);
-      #|  if (c.link < c.core) parts.push(`Clash API 快照缺失  ${duration(c.core - c.link)}，期间进入内核的流量出口未知`);
+      #|  if (c.link < c.core) parts.push(`Clash API 快照缺失  ${duration(c.core - c.link)}，期间需要内核日志才能确定出口`);
       #|  if (c.etw_lost > 0 || c.dropped > 0) parts.push(`丢失事件：ETW ${c.etw_lost} 个，队列 ${c.dropped} 个；字节数是下限`);
       #|  return parts.join("；");
       #|}
@@ -883,7 +883,7 @@ let web_assets : Map[String, String] = Map([
       #|  h += `<div class="card"><h2>启动</h2><label class="switch"><input type="checkbox" id="autostart" ${st.autostart ? "checked" : ""}> 登录时启动（托盘图标，并开始采集）</label>
       #|    <div class="note" style="margin-top:8px">关闭后登录时什么都不运行；只有打开 netwhere 时才采集。从托盘退出会停止采集。</div></div>`;
       #|  h += `<div class="card"><h2>代理内核与保留</h2><form class="form" id="cfg">
-      #|      <label for="c-ctl">Clash API 地址（可留空）</label><input type="text" id="c-ctl" name="controller" value="${esc(s.controller)}" placeholder="留空禁用，仅用系统证据">
+      #|      <label for="c-ctl">Clash API 地址（可留空）</label><input type="text" id="c-ctl" name="controller" value="${esc(s.controller)}" placeholder="留空禁用 Clash API">
       #|      <label for="c-sec">密钥</label><input type="password" id="c-sec" name="secret" placeholder="${s.has_secret ? "已设置；留空保持不变" : "没有设置"}" autocomplete="off">
       #|      <label for="c-ret">保留天数</label><input type="number" id="c-ret" name="retention" min="1" max="3650" value="${s.retention_days}">
       #|      <div class="full row"><button class="btn primary">保存</button><span class="note">保存到 config.json，采集进程 5 秒内重新读取</span></div></form></div>`;

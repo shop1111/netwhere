@@ -214,7 +214,7 @@ fn marks_text(flows : Array[@store.TraceFlow]) -> String {
   let buf = StringBuilder()
   if flows.iter().any(f => f.match_kind == "ambiguous") {
     buf.write_string(
-      "~ exit ambiguous: several core records matched this connection and named different outbounds; the closest one is shown\n",
+      "~ exit ambiguous: several core records matched this connection and disagreed on its outbound; excluded from known nodes\n",
     )
   }
   if flows.iter().any(f => f.inconsistent) {
@@ -224,7 +224,7 @@ fn marks_text(flows : Array[@store.TraceFlow]) -> String {
   }
   if flows.iter().any(f => f.exit_kind == "unknown") {
     buf.write_string(
-      "? exit unknown: no matching controller data (source port, process, 5 s window)\n",
+      "? exit unknown: no conclusive outbound evidence from controller or local core logs\n",
     )
   }
   buf.to_string()

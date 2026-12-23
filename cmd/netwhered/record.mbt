@@ -4,6 +4,7 @@
 
 ///|
 priv struct RecordOptions {
+  inputs : FileInputs
   out : String
   secs : Int32
   controller : String
@@ -37,6 +38,7 @@ fn Recorder::emit(self : Recorder, r : @ledger.Record) -> Unit {
     ProcStart(_) => "pstart"
     ProcStop(_) => "pstop"
     MihomoSnapshot(_, _) => "msnap"
+    LocalExit(_, _) => "exit"
     MihomoLog(_, _) => "mlog"
     Route(_) => "route"
     Listeners(_, _) => "listen"
@@ -255,6 +257,7 @@ async fn record(opts : RecordOptions) -> Int32 {
       for ;; {
         @async.sleep(200)
         drain()
+        opts.inputs.drain((t, d) => rec.emit(LocalExit(t, d)))
         let now = @sys.now()
         if now - last_listeners > 5L * @ledger.ticks_per_second {
           rec.emit(Listeners(now, local_listeners()))
@@ -278,6 +281,7 @@ async fn record(opts : RecordOptions) -> Int32 {
   let loss = @etw.session_loss()
   @etw.stop()
   drain()
+  opts.inputs.drain((t, d) => rec.emit(LocalExit(t, d)))
   rec.flush(file)
   let stats = @etw.stats()
   println(if finished is None { "stopped by Ctrl+C" } else { "finished" })

@@ -4,14 +4,16 @@
 let usage : String =
   #|usage:
   #|  netwhered run [--data-dir DIR] [--secs N] [--decoder fast|shadow|tdh]
+  #|                 [--no-controller] [--sing-box-log FILE] [--xray-access FILE --xray-config FILE]
   #|  netwhered record --out FILE [--secs N] [--controller HOST:PORT | --no-controller] [--secret S]
   #|                   [--decoder shadow|fast|tdh] [--snapshot-ms N] [--note TEXT]
+  #|                   [--sing-box-log FILE] [--xray-access FILE --xray-config FILE]
   #|                   [--stop-file PATH] [--ready-file PATH]
   #|
   #|  run      the collector (normally started at logon by a scheduled task);
   #|           data in %ProgramData%\netwhere unless --data-dir is given
   #|  record   write an NDJSON recording of ETW events, Mihomo snapshots and
-  #|           log lines and route facts (Ctrl+C stops; --secs 0 = until Ctrl+C)
+  #|           log lines, local exit decisions and route facts (Ctrl+C stops; --secs 0 = until Ctrl+C)
 
 ///|
 async fn cmd_record(args : ArrayView[String]) -> Int32 {
@@ -19,7 +21,8 @@ async fn cmd_record(args : ArrayView[String]) -> Int32 {
     args,
     with_value=[
       "--out", "--secs", "--controller", "--secret", "--decoder", "--snapshot-ms",
-      "--note", "--stop-file", "--ready-file",
+      "--note", "--stop-file", "--ready-file", "--sing-box-log", "--xray-access",
+      "--xray-config",
     ],
     switches=["--no-controller"],
   ) catch {
@@ -47,7 +50,14 @@ async fn cmd_record(args : ArrayView[String]) -> Int32 {
       return 2
     }
   }
+  let inputs = open_inputs(a) catch {
+    e => {
+      println("local logs: \{e}")
+      return 2
+    }
+  }
   record({
+    inputs,
     out,
     secs,
     controller: if a.has("--no-controller") {
@@ -66,9 +76,13 @@ async fn cmd_record(args : ArrayView[String]) -> Int32 {
 
 ///|
 async fn cmd_run(args : ArrayView[String]) -> Int32 {
-  let a = @cli.parse(args, with_value=["--data-dir", "--secs", "--decoder"], switches=[
-    "--detach",
-  ]) catch {
+  let a = @cli.parse(
+    args,
+    with_value=[
+      "--data-dir", "--secs", "--decoder", "--sing-box-log", "--xray-access", "--xray-config",
+    ],
+    switches=["--detach", "--no-controller"],
+  ) catch {
     e => {
       println("run: \{e}")
       return 2
@@ -95,7 +109,15 @@ async fn cmd_run(args : ArrayView[String]) -> Int32 {
     // Started by the scheduled task: no console window.
     @sys.detach_console()
   }
+  let inputs = open_inputs(a) catch {
+    e => {
+      println("local logs: \{e}")
+      return 2
+    }
+  }
   run_collector({
+    inputs,
+    no_controller: a.has("--no-controller"),
     data_dir: a.get("--data-dir", default_data_dir()),
     secs,
     decoder,

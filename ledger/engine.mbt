@@ -12,7 +12,8 @@
 //     Tun; outside while the route points at TUN -> Direct, the socket was
 //     bound off TUN), then the route: TUN adapter -> Tun; private/link-local
 //     -> Lan; else Direct (reported as "bypassed the core" with a core).
-//  5. Exit: join the core's Clash API records (Mihomo, sing-box) by
+//  5. Exit: local decisions match source IP, port, transport, time and
+//     listener or target. Join optional Clash API records by
 //     (source port, process, time window); snapshots
 //     first, routed-connection log lines second; else Unknown, and a long
 //     TUN flow without any match is flagged inconsistent. How the join was
@@ -83,6 +84,7 @@ pub(all) enum MatchKind {
   Snapshot
   /// Only a routed-connection log line matched.
   LogLine
+  LocalLog
   /// Several records matched and they disagree on the outbound; the closest
   /// one is shown, but the exit is not trusted.
   Ambiguous
@@ -97,6 +99,7 @@ pub impl Show for MatchKind with fn output(self, logger) {
     match self {
       Snapshot => "snapshot"
       LogLine => "log"
+      LocalLog => "local-log"
       Ambiguous => "ambiguous"
       NoMatch => "none"
     },
@@ -111,6 +114,7 @@ pub fn MatchKind::parse(s : String) -> MatchKind {
   match s {
     "snapshot" => Snapshot
     "log" => LogLine
+    "local-log" => LocalLog
     "ambiguous" => Ambiguous
     _ => NoMatch
   }
@@ -162,6 +166,7 @@ priv struct FlowKey {
 ///|
 priv struct Flow {
   key : FlowKey
+  listener : String
   image : String?
   entry : Entry
   /// The local address contradicts the default TUN route.
@@ -189,6 +194,7 @@ priv struct CoreInfo {
   outbound : String
   group : String
   rule : String
+  file_decision : @mihomo.LocalDecision?
   from_snapshot : Bool
   /// Last snapshot that still listed the connection (snapshots only).
   mut seen_until : Ticks
@@ -385,10 +391,14 @@ pub fn Engine::on_net(self : Engine, e : NetEvent) -> Unit {
   let flow = match self.flows.get(key) {
     Some(f) => f
     None => {
+      let mut listener = ""
       let (entry, bound_off_tun) = if e.peer.addr.is_loopback() {
         match (self.env.listener_pid)(e.peer.addr, e.peer.port) {
           Some(owner) if self.is_core(owner) &&
-            !self.api_ports.contains(e.peer.port) => (Some(ProxyPort), false)
+            !self.api_ports.contains(e.peer.port) => {
+            listener = base_name(self.core_pids[owner]).to_lower()
+            (Some(ProxyPort), false)
+          }
           _ => (None, false)
         }
       } else {
@@ -402,6 +412,7 @@ pub fn Engine::on_net(self : Engine, e : NetEvent) -> Unit {
       }
       let f : Flow = {
         key,
+        listener,
         image: self.image_of(e.pid),
         entry,
         bound_off_tun,
@@ -494,6 +505,7 @@ pub fn Engine::on_core_snapshot(
       } else {
         "\{c.rule}(\{c.rule_payload})"
       },
+      file_decision: None,
       from_snapshot: true,
       seen_until: t,
     }
@@ -532,9 +544,54 @@ pub fn Engine::on_core_log(
     } else {
       "\{l.rule}(\{l.rule_payload})"
     },
+    file_decision: None,
     from_snapshot: false,
     seen_until: t,
   })
+}
+
+///|
+/// File evidence belongs to a single decision. Do not put its tag into
+/// the API-wide cache: two cores can use the same tag for different actions.
+pub fn Engine::on_local_decision(
+  self : Engine,
+  t : Ticks,
+  d : @mihomo.LocalDecision,
+) -> Unit {
+  self.add_core_info(d.source_port, {
+    t,
+    network: d.network,
+    process: "",
+    host: if @netaddr.IpAddr::parse(d.host) is Some(_) {
+      ""
+    } else {
+      d.host
+    },
+    port: d.port,
+    outbound: d.tag,
+    group: "",
+    rule: "\{d.core}/\{d.protocol}",
+    file_decision: Some(d),
+    from_snapshot: false,
+    seen_until: t,
+  })
+}
+
+///|
+fn local_matches(f : Flow, d : @mihomo.LocalDecision, t : Int64) -> Bool {
+  // File timestamps may be truncated to whole seconds. Reject stale copies,
+  // other adapters, and reused source ports to other TUN destinations.
+  if t < f.first - ticks_per_second ||
+    t > f.first + 2L * ticks_per_second ||
+    d.source.unmap() != f.key.sock.addr.unmap() {
+    return false
+  }
+  if f.entry == ProxyPort {
+    return f.listener == d.core + ".exe"
+  }
+  d.port == f.key.peer.port &&
+  @netaddr.IpAddr::parse(d.host) is Some(ip) &&
+  ip.unmap() == f.key.peer.addr.unmap()
 }
 
 ///|
@@ -573,7 +630,7 @@ fn Engine::core_match(self : Engine, f : Flow) -> (CoreInfo?, MatchKind, Int64) 
   let proc = base_name(self.flow_image(f)).to_lower()
   let mut best : CoreInfo? = None
   let mut best_score = 0L
-  let outbounds : Array[String] = []
+  let outbounds : Array[(String, Exit)] = []
   for c in candidates {
     if c.network != "" && c.network != network {
       continue
@@ -594,8 +651,12 @@ fn Engine::core_match(self : Engine, f : Flow) -> (CoreInfo?, MatchKind, Int64) 
     if (c.from_snapshot && !overlaps) || (!c.from_snapshot && dt > join_window) {
       continue
     }
-    if !outbounds.contains(c.outbound) {
-      outbounds.push(c.outbound)
+    if c.file_decision is Some(d) && !local_matches(f, d, c.t) {
+      continue
+    }
+    let action = (c.outbound, self.decision_exit(c))
+    if !outbounds.contains(action) {
+      outbounds.push(action)
     }
     // Snapshots carry the full chain: prefer them, then the closest time.
     let penalty = if c.from_snapshot { 0L } else { join_window + 1L }
@@ -612,7 +673,22 @@ fn Engine::core_match(self : Engine, f : Flow) -> (CoreInfo?, MatchKind, Int64) 
     Some(c) if outbounds.length() > 1 =>
       (Some(c), Ambiguous, abs64(c.t - f.first))
     Some(c) if c.from_snapshot => (Some(c), Snapshot, abs64(c.t - f.first))
+    Some(c) if c.file_decision is Some(_) =>
+      (Some(c), LocalLog, abs64(c.t - f.first))
     Some(c) => (Some(c), LogLine, abs64(c.t - f.first))
+  }
+}
+
+///|
+fn Engine::decision_exit(self : Engine, c : CoreInfo) -> Exit {
+  match c.file_decision {
+    None => self.exit_of(c.outbound)
+    Some(d) =>
+      match d.protocol {
+        "direct" => CoreDirect
+        "block" => CoreReject
+        _ => Node(d.tag)
+      }
   }
 }
 
@@ -672,7 +748,7 @@ fn Engine::summarize(self : Engine, f : Flow) -> FlowSummary {
   }
   let exit = match (f.entry, core) {
     (Direct, _) | (Lan, _) => NotProxied
-    (_, Some(c)) => self.exit_of(c.outbound)
+    (_, Some(c)) => self.decision_exit(c)
     (_, None) => Unknown
   }
   let (domain, domain_source) = match (f.entry, core) {

@@ -152,6 +152,11 @@ fn ConnLogParser::feed_singbox(
     } else {
       return None
     }
+    if rest.has_prefix("from ") &&
+      self.pending.get(id) is Some(old) &&
+      old.source is Some(_) {
+      self.forget(id)
+    }
     let p = self.partial(id)
     if udp {
       p.network = "udp"

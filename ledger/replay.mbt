@@ -98,6 +98,7 @@ pub fn replay(rec : Recording) -> (Engine, ReplayStats) {
         engine.on_core_snapshot(t, @mihomo.decode_snapshot(body)) catch {
           _ => core_frames_bad += 1
         }
+      LocalExit(t, d) => engine.on_local_decision(t, d)
       MihomoLog(t, line) =>
         match logs.feed(line) {
           Some(l) => engine.on_core_log(t, l)

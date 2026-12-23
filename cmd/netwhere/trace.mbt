@@ -77,8 +77,11 @@ fn trace_table(flows : Array[@store.TraceFlow]) -> String {
       @ledger.base_name(f.process),
       "\{f.proto} \{dest}",
       f.entry,
-      exit_text(f.exit_kind, f.node) +
-      (if f.match_kind == "ambiguous" { " ~" } else { "" }) +
+      (if f.match_kind == "ambiguous" {
+        "? ~"
+      } else {
+        exit_text(f.exit_kind, f.node)
+      }) +
       (if f.inconsistent { " !" } else { "" }),
       f.rule,
     )
@@ -96,7 +99,9 @@ fn trace_table(flows : Array[@store.TraceFlow]) -> String {
     (ub + db).compare(ua + da)
   })
   @report.table(
-    ["process", "destination", "entry", "exit", "up", "down", "conns", "rule"],
+    [
+      "process", "destination", "entry", "exit", "up", "down", "conns", "rule/evidence",
+    ],
     order.map(k => {
       let (u, d, n) = groups[k]
       [
@@ -118,7 +123,16 @@ fn route_summary(flows : Array[@store.TraceFlow]) -> String {
   let sums : Map[String, Int64] = Map([])
   let order = []
   for f in flows {
-    let k = if f.exit_kind == "node" { f.entry + " -> node" } else { f.entry }
+    let k = if f.match_kind == "ambiguous" {
+      f.entry + " -> ?"
+    } else {
+      match f.exit_kind {
+        "node" => f.entry + " -> node"
+        "core-direct" => f.entry + " -> DIRECT"
+        "unknown" => f.entry + " -> ?"
+        _ => f.entry
+      }
+    }
     if !sums.contains(k) {
       order.push(k)
     }
@@ -189,6 +203,9 @@ async fn trace_with_collector(
   match (confirmed, done) {
     (Some(c), _) if c.state == "rejected" => println("not traced: \{c.reason}")
     (_, Some(d)) if d.state == "complete" => {
+      if d.reason != "" {
+        println("warning: \{d.reason}")
+      }
       let procs = db.trace_procs(id) catch { _ => [] }
       let flows = db.trace_flows(id) catch { _ => [] }
       println(
@@ -385,7 +402,12 @@ async fn cmd_trace(args : ArrayView[String]) -> Int32 {
       // --via-collector: use the mailbox even when the collector is
       // degraded (protocol testing without elevation).
       let code = if running && (!degraded || a.has("--via-collector")) {
-        trace_with_collector(dir, db, cmdline, controller)
+        let active = if hb is Some(h) && h.core_link == "disabled" {
+          @client.Controller::new(addr="", secret="")
+        } else {
+          controller
+        }
+        trace_with_collector(dir, db, cmdline, active)
       } else {
         trace_degraded(cmdline, controller)
       }

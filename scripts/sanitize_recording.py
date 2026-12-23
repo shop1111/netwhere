@@ -197,6 +197,17 @@ def main(argv):
     app_ports = {r["sp"] for r in records
                  if r["k"] == "net" and r["pid"] in keep and r["pid"] not in core_pids}
 
+    app_sources = set()
+    for r in records:
+        if r["k"] != "net" or r["pid"] not in keep or r["pid"] in core_pids:
+            continue
+        if r["id"] in TCP_IDS:
+            app_sources.add(("tcp", r["sa"], r["sp"]))
+        elif r["id"] in UDP_SEND:
+            app_sources.add(("udp", r["sa"], r["sp"]))
+        elif r["id"] in UDP_RECV:
+            app_sources.add(("udp", r["da"], r["dp"]))
+
     # sing-box logs one connection over several "[id dur] kind/type[tag]: msg"
     # lines. Keep the ids whose inbound source port is an application port;
     # direct/block outbound tags are kept as they are (they name no node).
@@ -298,6 +309,13 @@ def main(argv):
             if u >= 0:
                 line = line[:u + 7] + names_map.chain_text(line[u + 7:])
             r["line"] = scrub(line)
+        elif k == "exit":
+            if (r["net"], r["sa"], r["sp"]) not in app_sources:
+                drop(k)
+                continue
+            r["sa"] = addrs.get(r["sa"])
+            r["tag"] = names_map.node(r["tag"])
+            r["host"] = upstream.get(r["host"]) or scrub(r["host"])
         elif k == "route":
             r["dst"] = upstream.get(r["dst"]) or addrs.get(r["dst"])
             r["ifname"] = "TUN" if r["tun"] else "LAN"
@@ -317,10 +335,18 @@ def main(argv):
     for t in header["tun"]:
         t["ifname"] = "TUN"
         nets = [(p, ipaddress.ip_network(p, strict=False)) for p in t["prefixes"]]
-        t["prefixes"] = [p for p, n in nets if n.version == 4 and n.subnet_of(FAKE_IP)]
+        prefixes = []
+        for p, n in nets:
+            if n.version == 4 and n.subnet_of(FAKE_IP):
+                prefixes.append(p)
+            else:
+                # Preserve the assigned host after masking, not a broad LAN prefix.
+                host = addrs.get(p.split("/")[0], local=True)
+                prefixes.append(f"{host}/{n.max_prefixlen}")
+        t["prefixes"] = prefixes
     header["note"] = scrub(header.get("note", ""))
     # Older recordings lack the controller; the manifest has it.
-    if not header.get("controller"):
+    if "controller" not in header:
         header["controller"] = manifest.get("controller", "127.0.0.1:9090")
 
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -328,7 +354,13 @@ def main(argv):
     text = "\n".join(json.dumps(x, ensure_ascii=False, separators=(",", ":")) for x in [header] + out) + "\n"
     (out_dir / (mode + ".ndjson")).write_text(text, encoding="utf-8", newline="\n")
     for s in manifest["scenarios"]:
-        s["command"] = scrub(s["command"])
+        expected = s.get("expect", [])
+        for item in expected if isinstance(expected, list) else [expected]:
+            label = item.get("exit", "")
+            if label in names_map.nodes and label not in {"node", "core", "any", "-", "?", "DIRECT (core)", "REJECT (core)"}:
+                item["exit"] = names_map.nodes[label]
+        if "command" in s:
+            s["command"] = scrub(s["command"])
     manifest["recording"] = mode + ".ndjson"
     (out_dir / (mode + ".manifest.json")).write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")

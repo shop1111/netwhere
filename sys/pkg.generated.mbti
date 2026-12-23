@@ -95,6 +95,12 @@ pub fn SpawnError::to_string(Self) -> String
 pub impl Show for SpawnError
 
 // Types and methods
+pub struct LogTail {
+  // private fields
+}
+pub fn LogTail::attach(String) -> Result[Self, Int32]
+pub fn LogTail::poll(Self) -> Result[(Bool, Array[String]), Int32]
+
 #derive(Eq, @debug.Debug)
 pub(all) struct ProcessEntry {
   pid : Int32

@@ -115,7 +115,7 @@ pub fn coverage_text(c : CoverageSummary) -> String {
   }
   if c.link_ticks < c.core_ticks {
     buf.write_string(
-      "  Clash API snapshots unavailable for \{human_duration(c.core_ticks - c.link_ticks)}; traffic entering the core then has exit unknown\n",
+      "  Clash API snapshots unavailable for \{human_duration(c.core_ticks - c.link_ticks)}; exits need log evidence during this gap\n",
     )
   }
   if c.etw_lost > 0L || c.dropped > 0L {

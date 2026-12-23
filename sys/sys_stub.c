@@ -570,3 +570,53 @@ int32_t nw_delete_file(moonbit_string_t path) {
   free(p);
   return (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND) ? 0 : (int32_t)err;
 }
+
+// One bounded read from an explicitly supplied log. State lives in the
+// MoonBit tail object, so independent collectors never share a cursor.
+// state: offset (-1 initially), file id, volume, rotated, error, birth time.
+moonbit_bytes_t nw_tail_chunk(moonbit_string_t path, int64_t *state) {
+  WCHAR *p = mbt_to_wide(path);
+  HANDLE h = p ? CreateFileW(p, GENERIC_READ,
+      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+      OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL) : INVALID_HANDLE_VALUE;
+  DWORD err = p ? GetLastError() : ERROR_OUTOFMEMORY;
+  free(p);
+  state[3] = state[4] = 0;
+  if (h == INVALID_HANDLE_VALUE) {
+    state[4] = err;
+    return moonbit_make_bytes(0, 0);
+  }
+  BY_HANDLE_FILE_INFORMATION info;
+  if (GetFileType(h) != FILE_TYPE_DISK ||
+      !GetFileInformationByHandle(h, &info) ||
+      (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
+    state[4] = ERROR_INVALID_DATA;
+    CloseHandle(h);
+    return moonbit_make_bytes(0, 0);
+  }
+  int64_t id = (int64_t)(((uint64_t)info.nFileIndexHigh << 32) | info.nFileIndexLow);
+  int64_t birth = ((int64_t)info.ftCreationTime.dwHighDateTime << 32) | info.ftCreationTime.dwLowDateTime;
+  int64_t size = ((int64_t)info.nFileSizeHigh << 32) | info.nFileSizeLow;
+  if (state[0] < 0) state[0] = size; // ignore history on attach
+  else if (id != state[1] || state[2] != info.dwVolumeSerialNumber ||
+           state[5] != birth || size < state[0]) {
+    state[0] = 0;
+    state[3] = 1;
+  }
+  state[1] = id;
+  state[2] = info.dwVolumeSerialNumber;
+  state[5] = birth;
+  LARGE_INTEGER start;
+  start.QuadPart = state[0];
+  DWORD n = (DWORD)((size - state[0]) > 262144 ? 262144 : size - state[0]);
+  moonbit_bytes_t out = moonbit_make_bytes((int32_t)n, 0);
+  DWORD got = 0;
+  if (n && (!SetFilePointerEx(h, start, NULL, FILE_BEGIN) ||
+            !ReadFile(h, out, n, &got, NULL) || got != n)) {
+    state[4] = ERROR_READ_FAULT;
+  } else {
+    state[0] += got;
+  }
+  CloseHandle(h);
+  return out;
+}
