@@ -51,7 +51,7 @@ pub struct Inbox {
 pub fn Inbox::apply(Self, Message, Int64, Checks) -> Array[Effect]
 pub fn Inbox::forget(Self, Int64, Int64) -> Unit
 pub fn Inbox::new() -> Self
-pub fn Inbox::tick(Self, Int64, Checks) -> Array[Effect]
+pub fn Inbox::tick(Self, Int64, Checks, tail_ready? : (Request) -> Bool) -> Array[Effect]
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Kind {

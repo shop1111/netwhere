@@ -161,3 +161,19 @@ test "message parsing validates everything" {
   )
   inspect(err("x".repeat(5000)), content="message too large (5000 bytes)")
 }
+
+///|
+test "finishing waits for a delayed consumer but reports a bounded timeout" {
+  let c = checks(Map([(root, client)]))
+  for slow in [false, true] {
+    let ib = @mailbox.Inbox::new()
+    ignore(ib.apply(msg(Start), 0L, c))
+    ignore(ib.apply(msg(Root, root_pid=root), 1L, c))
+    ignore(ib.apply(msg(Done), 2L, c))
+    assert_eq(ib.tick(2L + @mailbox.finish_delay, c, tail_ready=_ => false), [])
+    ignore(ib.tick(50_000_002L, c, tail_ready=_ => !slow))
+    let r = ib.requests["trace-0001"]
+    assert_eq(r.state, Complete)
+    assert_eq(r.reason != "", slow)
+  }
+}

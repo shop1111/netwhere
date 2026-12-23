@@ -381,7 +381,12 @@ fn Inbox::confirm(
 ///|
 /// Advances time: confirms pending roots, completes finished traces,
 /// expires stale ones.
-pub fn Inbox::tick(self : Inbox, now : Int64, checks : Checks) -> Array[Effect] {
+pub fn Inbox::tick(
+  self : Inbox,
+  now : Int64,
+  checks : Checks,
+  tail_ready? : (Request) -> Bool,
+) -> Array[Effect] {
   let out = []
   for _, r in self.requests {
     match r.state {
@@ -403,7 +408,16 @@ pub fn Inbox::tick(self : Inbox, now : Int64, checks : Checks) -> Array[Effect] 
         }
       Finishing =>
         if now - r.done_at >= finish_delay {
-          r.set(Complete, "", now)
+          let waiting = tail_ready is Some(ready) && !ready(r)
+          if waiting && now - r.done_at < 50_000_000L {
+            continue
+          }
+          let reason = if waiting {
+            "ETW tail timed out; trace may be incomplete"
+          } else {
+            ""
+          }
+          r.set(Complete, reason, now)
           out.push(Changed(r.id))
           out.push(Finish(r.id))
         }
