@@ -214,3 +214,65 @@ async test "sing-box TUN without API: captured sockets match live trace bytes an
     }
   }
 }
+
+///|
+async test "no controller: compare file decisions against live bytes and TCP connects of both cores" {
+  guard scenario_dir() is Some(dir) else { fail("missing testdata/scenarios") }
+  let rec = @ledger.parse_recording(
+    @fs.read_file("\{dir}/local-exits.ndjson").text(),
+  )
+  assert_eq(rec.header.controller, "")
+  assert_true(
+    rec.records
+    .iter()
+    .all(r => r is Net(_) || r is LocalExit(_, _) || r is Route(_)),
+  )
+  let (e, _) = @ledger.replay(@ledger.parse_recording(rec.to_text()))
+  let (blind, _) = @ledger.replay({
+    ..rec,
+    records: rec.records.filter(r => !(r is LocalExit(_, _))),
+  })
+  let fs = e.flows()
+  let unobserved = blind.flows()
+  let expected = [
+    8584L, 8613L, 8625L, 8613L, 8596L, 8613L, 8584L, 8625L, 8613L, 8596L, 8625L,
+    8625L, 8584L, 8584L,
+  ]
+  assert_eq(fs.length(), 14)
+  for i, f in fs {
+    let hops = []
+    for r in rec.records {
+      if r is Net(n) &&
+        n.id == 12 &&
+        n.pid < 1000 &&
+        n.t >= f.first &&
+        n.t <= f.last {
+        hops.push((n.pid, n.dport))
+      }
+    }
+    assert_eq(f.down, expected[i])
+    assert_eq(f.up, if f.entry == ProxyPort { 747L } else { 733L })
+    assert_eq(f.bound_off_tun, hops.is_empty())
+    assert_eq(
+      unobserved[i].exit,
+      if hops.is_empty() {
+        NotProxied
+      } else {
+        Unknown
+      },
+    )
+    assert_eq(f.match_kind, if hops.is_empty() { NoMatch } else { LocalLog })
+    // PID 201 is Xray, 202 is sing-box. Interleaved but non-overlapping
+    // requests allow us to verify the relay independently of its log.
+    match hops {
+      [(202, 443)] => assert_eq((f.entry, f.exit), (Tun, CoreDirect))
+      [(202, 29911), (201, 443)] =>
+        assert_eq((f.entry, f.exit), (Tun, Node("via-x")))
+      [(201, 443)] => assert_eq((f.entry, f.exit), (ProxyPort, CoreDirect))
+      [(201, 29913), (202, 443)] =>
+        assert_eq((f.entry, f.exit), (ProxyPort, Node("relay-s")))
+      [] => assert_eq((f.entry, f.exit), (Direct, NotProxied))
+      _ => fail("unexpected core connect sequence")
+    }
+  }
+}

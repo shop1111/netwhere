@@ -3,7 +3,7 @@
 **Windows 本机流量走向工具**：按程序记录流量从哪里出去、去了哪个节点、用了多少；没走代理时说明可能的原因。
 
 - 通过 ETW 记录网络、DNS 和进程事件，包括短连接。只观测，不拦截、不抓包。
-- 没有 Clash API 也能识别承载外网路由的 TUN。Mihomo 和 sing-box 可通过 Clash API 补充节点、域名和规则。
+- 没有 Clash API 也能识别承载外网路由的 TUN。提供 [sing-box 或 Xray 本地日志](#无-clash-api-时判断出口)后，可区分内核直连、代理转发和绕过。
 - 每个结论标明可信程度（见[可信边界](#可信边界)）。
 - 托盘图标和图形界面：今日流量、趋势、按应用 / 域名 / 节点逐级展开、待归类、规则和设置。
 - MoonBit（native）编写，C 只用于调用 Windows API；界面是手写的 HTML/CSS/JS，跑在 WebView2 里。
@@ -92,7 +92,7 @@ why it bypassed the core (candidate causes; "likely" depends on what the program
 | 层 | 取值 | 依据 |
 |---|---|---|
 | 入口 | `proxy-port` / `tun` / `bypass`（有已知内核或活动 TUN，但走直连）/ `direct`（两者都未检测到）/ `lan` | 回环端口的监听者；本地地址是否为 TUN 单播地址；`GetBestRoute2` |
-| 出口 | 节点 / `DIRECT` / `REJECT` / `?` / `~` | 按（源端口，进程，5 秒窗口）关联内核快照，短连接用 `/logs` 兜底 |
+| 出口 | 节点 / `DIRECT` / `REJECT` / `?` / `~` | API 快照和日志，或带时间戳的本地内核决策 |
 
 - 只记应用一侧的 socket；内核在回环和 TUN 上的流量是镜像，不重复计。字节数含 TLS 和 HTTP 开销。
 - 域名：内核报告的 host > 本进程 DNS 应答 > 全机 DNS 应答。
@@ -100,6 +100,45 @@ why it bypassed the core (candidate causes; "likely" depends on what the program
 - 套餐估算：节点流量 × 倍率（`config.json` 或节点名里的 `2x` 等）；有 `?`/`~` 流量时给出上下限。
 - 覆盖：按分钟记录采集进程是否在运行、内核连接是否断开、是否丢事件；`report` 末尾列出缺口。
 - sing-box：默认不报告进程，只靠源端口和时间窗口关联；多行日志按连接 id 拼接，并从日志学到每个出站标签的类型；`/configs` 不报告 TUN 时使用 Windows 路由证据。
+
+## 无 Clash API 时判断出口
+
+路由只能说明应用的流量进入了哪个接口。同一个 TUN 可以把部分请求直连，把另一些请求交给代理。要看内核这次实际选择了哪个出站，可以让采集器跟随它的本地日志。下面两组参数可单独使用，也可以同时使用。先启动代理内核并确认日志文件已创建。
+
+| 内核 | 需要的证据 | 判定方式 |
+|---|---|---|
+| sing-box | UTF-8 文件日志，`log.level` 为 `info`，`log.timestamp` 为 `true`，关闭彩色输出 | 按连接 ID 拼接入站和出站，读取 `outbound/direct`、`outbound/socks` 等协议类型 |
+| Xray | `log.access` 文件和该进程正在使用的单个标准 JSON 配置 | 取 `accepted` 行的出站标签，查 `outbounds[].protocol`。`freedom` 是内核直连，`socks` 等是代理。标签名和路由箭头不能证明协议 |
+
+在管理员 PowerShell 中启动独立采集器。将路径换成本机的实际文件，运行其中一条即可。已安装的后台任务不会自动读取这些路径。
+
+```powershell
+.\netwhered.exe run --data-dir "$env:TEMP\netwhere-lab" --no-controller --sing-box-log "D:\lab\sing.log"
+.\netwhered.exe run --data-dir "$env:TEMP\netwhere-lab" --no-controller --xray-access "D:\lab\access.log" --xray-config "D:\lab\xray.json"
+```
+
+在同一用户的普通 PowerShell 中发起实际请求，结束后停止独立采集器。
+
+```powershell
+$dir = "$env:TEMP\netwhere-lab"
+.\netwhere.exe status --data-dir $dir
+.\netwhere.exe trace --data-dir $dir -- curl.exe -4 --noproxy "*" -o NUL https://www.baidu.com/robots.txt
+# 如果 Xray 只开放 SOCKS 端口，请用实际端口替换 1080
+.\netwhere.exe trace --data-dir $dir -- curl.exe -4 --noproxy invalid.local --proxy socks5://127.0.0.1:1080 -o NUL https://www.baidu.com/robots.txt
+.\netwhere.exe stop --data-dir $dir
+```
+
+- `tun / DIRECT (core)` 表示内核收到连接后选择直连。`tun / via-x` 配合 `sing-box/socks` 表示选择名为 `via-x` 的 SOCKS 出站。`bypass / -` 表示应用绕过内核。`path` 只做路由预测，无法给出未来请求的出站决策。
+- 本地日志与 ETW 按传输协议、源 IP、源端口和连接开始时间关联。允许日志比首个事件早 1 秒或晚 2 秒，以容纳整秒时间戳。TUN 还要求原始目标 IP 和端口一致。回环代理端口则核对监听进程名，当前支持 `sing-box.exe` 和 `xray.exe`。同一标签可在不同内核对应不同协议。
+- 只有可信日志才能作为证据。没有匹配证据、格式不支持、目标已改写且无法匹配时保留 `?`。冲突标 `~`，不计入已知节点。无日志和 API 时仍可检测 TUN 与物理网卡绕过，无法仅凭路由确定内核出站。
+- 出口指接收应用连接的内核所选出站。它不能证明远端代理的公网 IP、后续多跳路径或请求成功。暂不解析 Xray 链式出站、动态配置或分片配置。配置文件修改后需用实际生效的配置重启采集器。
+- 只读追加的完整行，跳过启动前内容和大于 16 KiB 的行。轮转或截断会重置解析状态。`record` 支持同样的参数，保存结构化 `exit` 事件，不写入 Xray 配置内容。录制仍可能包含真实域名、IP 和标签，请勿公开原始录制。
+
+[双内核实测与复现方法](testdata/scenarios/local-exits.md)提供逐条对账记录。无需提权即可回放。
+
+```powershell
+.\netwhere.exe verify testdata\scenarios\local-exits.manifest.json
+```
 
 ## 无 Clash API 的实机验证
 
