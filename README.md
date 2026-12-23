@@ -3,7 +3,7 @@
 **Windows 本机流量走向工具**：按程序记录流量从哪里出去、去了哪个节点、用了多少；没走代理时说明可能的原因。
 
 - 通过 ETW 记录网络、DNS 和进程事件，包括短连接。只观测，不拦截、不抓包。
-- 没有 Clash API 也能识别承载外网路由的 TUN。提供 [sing-box 或 Xray 本地日志](#无-clash-api-时判断出口)后，可区分内核直连、代理转发和绕过。
+- 没有 Clash API 也能识别承载外网路由的 TUN。默认[自动发现 sing-box、Xray 和 Mihomo 的本地日志](#无-clash-api-时判断出口)，有匹配记录时区分内核直连、代理转发和绕过。
 - 每个结论标明可信程度（见[可信边界](#可信边界)）。
 - 托盘图标和图形界面：今日流量、趋势、按应用 / 域名 / 节点逐级展开、待归类、规则和设置。
 - MoonBit（native）编写，C 只用于调用 Windows API；界面是手写的 HTML/CSS/JS，跑在 WebView2 里。
@@ -83,7 +83,7 @@ why it bypassed the core (candidate causes; "likely" depends on what the program
 | 明细 | 按应用、域名、进程、节点、入口分组，点一行继续细分 |
 | 节点与套餐 | 各节点流量、倍率（可改）、套餐消耗 |
 | 待归类 | 未归类的进程和域名，一键归类为规则 |
-| 规则 / 设置 | 用户规则；采集状态与启停、登录时启动、Clash API 地址和密钥、保留天数、导出 CSV |
+| 规则 / 设置 | 用户规则；采集状态与启停、登录时启动、本地日志自动发现、Clash API 地址和密钥、保留天数、导出 CSV |
 
 界面和命令行用同一套查询代码（`query` 包），数字一致。
 
@@ -103,14 +103,27 @@ why it bypassed the core (candidate causes; "likely" depends on what the program
 
 ## 无 Clash API 时判断出口
 
-路由只能说明应用的流量进入了哪个接口。同一个 TUN 可以把部分请求直连，把另一些请求交给代理。要看内核这次实际选择了哪个出站，可以让采集器跟随它的本地日志。下面两组参数可单独使用，也可以同时使用。先启动代理内核并确认日志文件已创建。
+同一个 TUN 能把部分请求直连，把另一些请求交给代理。netwhere 先用 Windows 事件判断连接有没有进入内核，再用内核的真实出站记录判断 DIRECT 或节点。
 
-| 内核 | 需要的证据 | 判定方式 |
+### 在图形界面查看
+
+1. 使用同一 Windows 账户启动内核和采集器。打开 **设置 → 本地日志与出口识别**，保持默认的“自动发现”开启。已有兼容日志时，无需在 netwhere 填路径。只想用本地证据时，将 Clash API 地址清空并保存。
+2. 发起新请求，在设置页查看内核、PID、文件名和决策条数。后台约每 2 秒检查进程，界面每 5 秒更新。命令行可用 `netwhere status`。一条请求可能产生多跳决策，条数不等于应用连接数。
+3. 若显示未关联，展开“未关联时如何处理”。工具不会替你开启日志、改写代理配置或扫描整块硬盘。只把输出发到控制台或前端内存的内核需要先启用文件日志。修改配置后重启内核，再发起请求。
+
+| 实测内核 | 自动发现的文件 | 判定方式 |
 |---|---|---|
-| sing-box | UTF-8 文件日志，`log.level` 为 `info`，`log.timestamp` 为 `true`，关闭彩色输出 | 按连接 ID 拼接入站和出站，读取 `outbound/direct`、`outbound/socks` 等协议类型 |
-| Xray | `log.access` 文件和该进程正在使用的单个标准 JSON 配置 | 取 `accepted` 行的出站标签，查 `outbounds[].protocol`。`freedom` 是内核直连，`socks` 等是代理。标签名和路由箭头不能证明协议 |
+| sing-box | 启动 JSON 的 `log.output`，UTF-8，`level: info`、`timestamp: true`，关闭彩色输出 | 按连接 ID 拼接入站和出站，读取 `outbound/direct`、`outbound/socks` 等协议类型 |
+| Xray | 启动 JSON 的 `log.access`，配置有带标签的出站 | 将 `accepted` 行的出站标签对应到 `outbounds[].protocol`。`freedom` 是直连，`socks` 等是代理 |
+| Mihomo | 在启动目录参数、程序或配置目录中检查 `mihomo.log`、`clash.log`、`logs\latest.log` 和 `logs\mihomo.log` | 解析带时间戳的 `time="…" level=info msg="[TCP] … using …"` 文本，读取 DIRECT、REJECT 或节点名 |
 
-在管理员 PowerShell 中启动独立采集器。将路径换成本机的实际文件，运行其中一条即可。已安装的后台任务不会自动读取这些路径。
+只检查同一用户的已知内核进程。sing-box 和 Xray 需要单份本地标准 JSON（最多 8 MiB），推荐以绝对路径启动。相对路径按启动参数指定的目录或程序目录解析。合并配置、配置在启动后改变、日志文件由其他程序代写等情况可能无法关联。兼容进程名和相同日志格式的其他版本仍需在各自环境验证。
+
+### 手动指定或停用
+
+设置页可以随时关闭自动发现，也可在 `config.json` 写入 `"auto_logs": false`。独立的 `record` 默认也自动发现，不读取后台任务的开关。`run` 和 `record` 均支持 `--no-auto-logs` 强制禁用。`--no-controller` 只关闭 Clash API。
+
+如需使用非标准路径，先确保日志文件已创建，再在管理员 PowerShell 中启动独立采集器。以下参数可组合使用，显式路径优先于同类内核的自动发现，只对本次启动有效。
 
 ```powershell
 .\netwhered.exe run --data-dir "$env:TEMP\netwhere-lab" --no-controller --sing-box-log "D:\lab\sing.log"
@@ -129,14 +142,16 @@ $dir = "$env:TEMP\netwhere-lab"
 ```
 
 - `tun / DIRECT (core)` 表示内核收到连接后选择直连。`tun / via-x` 配合 `sing-box/socks` 表示选择名为 `via-x` 的 SOCKS 出站。`bypass / -` 表示应用绕过内核。`path` 只做路由预测，无法给出未来请求的出站决策。
-- 本地日志与 ETW 按传输协议、源 IP、源端口和连接开始时间关联。允许日志比首个事件早 1 秒或晚 2 秒，以容纳整秒时间戳。TUN 还要求原始目标 IP 和端口一致。回环代理端口则核对监听进程名，当前支持 `sing-box.exe` 和 `xray.exe`。同一标签可在不同内核对应不同协议。
+- 本地日志与 ETW 按传输协议、源 IP、源端口和连接开始时间关联。允许日志比首个事件早 1 秒或晚 2 秒，以容纳整秒时间戳。TUN 还要求原始目标 IP 和端口一致。回环代理端口核对监听进程名，实时自动关联还要求监听 PID 与日志来源一致。同一标签可在不同内核对应不同协议。
 - 只有可信日志才能作为证据。没有匹配证据、格式不支持、目标已改写且无法匹配时保留 `?`。冲突标 `~`，不计入已知节点。无日志和 API 时仍可检测 TUN 与物理网卡绕过，无法仅凭路由确定内核出站。
-- 出口指接收应用连接的内核所选出站。它不能证明远端代理的公网 IP、后续多跳路径或请求成功。暂不解析 Xray 链式出站、动态配置或分片配置。配置文件修改后需用实际生效的配置重启采集器。
-- 只读追加的完整行，跳过启动前内容和大于 16 KiB 的行。轮转或截断会重置解析状态。`record` 支持同样的参数，保存结构化 `exit` 事件，不写入 Xray 配置内容。录制仍可能包含真实域名、IP 和标签，请勿公开原始录制。
+- 出口指接收应用连接的内核所选出站。它不能证明远端代理的公网 IP、后续多跳路径或请求成功。暂不解析 Xray 链式出站、动态配置或分片配置。手动指定配置后如有修改，需用实际生效的配置重启采集器。
+- 自动发现时核对 PID、进程创建时间及进程是否持有日志文件。首次关联最多回看末尾 256 KiB，并按启动时间和匹配窗口过滤。手动指定时从文件末尾开始。只解析完整行，跳过大于 16 KiB 的行，轮转或截断重置解析状态。
+- 来源状态只展示内核、PID、文件名和计数等摘要。`record` 保存结构化 `exit` 事件，不写入原始配置。录制可能包含域名、IP 和标签，请勿公开原始录制。
 
-[双内核实测与复现方法](testdata/scenarios/local-exits.md)提供逐条对账记录。无需提权即可回放。
+[三内核自动发现实测](testdata/scenarios/auto-logs.md)覆盖 8 条内核直连、8 条真实 SOCKS 转发和 2 条绑定 WLAN 绕过。[双内核手动路径实测](testdata/scenarios/local-exits.md)提供另一组对照。无需提权即可回放。
 
 ```powershell
+.\netwhere.exe verify testdata\scenarios\auto-logs.manifest.json
 .\netwhere.exe verify testdata\scenarios\local-exits.manifest.json
 ```
 
