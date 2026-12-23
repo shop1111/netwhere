@@ -55,6 +55,8 @@ fn exit_text(kind : String, node : String) -> String {
     "node" => node
     "core-direct" => "DIRECT (core)"
     "core-reject" => "REJECT (core)"
+    "likely-direct" => "DIRECT (inferred)"
+    "likely-proxy" => "PROXY (inferred) " + node
     "unknown" => "?"
     _ => "-"
   }
@@ -129,6 +131,8 @@ fn route_summary(flows : Array[@store.TraceFlow]) -> String {
       match f.exit_kind {
         "node" => f.entry + " -> node"
         "core-direct" => f.entry + " -> DIRECT"
+        "likely-direct" => f.entry + " -> DIRECT (inferred)"
+        "likely-proxy" => f.entry + " -> PROXY (inferred)"
         "unknown" => f.entry + " -> ?"
         _ => f.entry
       }

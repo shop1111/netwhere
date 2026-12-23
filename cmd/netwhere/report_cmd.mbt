@@ -76,7 +76,7 @@ async fn cmd_report(args : ArrayView[String]) -> Int32 {
   guard open_ledger(dir) is Some(db) else { return 1 }
   let result = try {
     let { from, to, label, } = period(a, @sys.now())
-    let limit = a.int("--limit", 25)
+    let limit = a.int("--limit", 25).max(0)
     let config = load_config(dir) catch { _ => @config.default() }
     let rows = @query.filter(
       db.usage_between(from, to),
@@ -86,6 +86,38 @@ async fn cmd_report(args : ArrayView[String]) -> Int32 {
     println("traffic \{label}, by \{by}:")
     println("")
     println(cmd_report_rows(rows, by, limit, config).trim_end())
+    let hints = @query.tcp_hints(rows)
+    if by != "node" && !hints.is_empty() {
+      println("")
+      println(
+        "TCP estimates (included in core ?, excluded from confirmed nodes):",
+      )
+      println(
+        @report.table(
+          ["process", "inferred exit", "relay", "traffic"],
+          hints
+          .iter()
+          .take(limit)
+          .map(h => {
+            [
+              h.0,
+              if h.1 == "likely-direct" {
+                "DIRECT"
+              } else {
+                "PROXY"
+              },
+              if h.2 == "" {
+                "-"
+              } else {
+                h.2
+              },
+              @report.human_bytes(h.3),
+            ]
+          })
+          .collect(),
+        ).trim_end(),
+      )
+    }
     // Plan consumption: proxy-node bytes times each node's multiplier; a
     // range when some exits are unknown or ambiguous.
     let t = @query.totals(rows, n => config.multiplier(n))

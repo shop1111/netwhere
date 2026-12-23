@@ -35,6 +35,8 @@ pub fn route_of(@store.UsageRecord) -> Route
 
 pub fn rule_text(@config.UserRule) -> String
 
+pub fn tcp_hints(Array[@store.UsageRecord]) -> Array[(String, String, String, Int64)]
+
 pub fn timeline(Array[@store.UsageRecord], Period, Int64, offset? : Int64) -> Array[Bucket]
 
 pub fn timeline_step(Period, max_points? : Int32) -> Int64

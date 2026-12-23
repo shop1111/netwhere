@@ -15,7 +15,8 @@
 //  5. Exit: local decisions match source IP, port, transport, time and
 //     listener or target. Join optional Clash API records by
 //     (source port, process, time window); snapshots
-//     first, routed-connection log lines second; else Unknown, and a long
+//     first, routed-connection log lines second. Without a decision, try
+//     a separately labelled TCP inference for completed flows. A long
 //     TUN flow without any match is flagged inconsistent. How the join was
 //     made is kept (MatchKind): candidates with different outbounds make it
 //     Ambiguous instead of silently taking the closest.
@@ -54,7 +55,10 @@ pub(all) enum Exit {
   CoreDirect
   /// The core refused it (REJECT, REJECT-DROP).
   CoreReject
-  /// Entered the core but no Mihomo record matched.
+  /// ETW correlation only. Never treated as a reported decision or billed node.
+  LikelyDirect
+  LikelyProxy(String)
+  /// Entered the core but the exit is unresolved.
   Unknown
   /// Never entered a core (Direct and Lan entries).
   NotProxied
@@ -67,6 +71,8 @@ pub impl Show for Exit with fn output(self, logger) {
       Node(n) => "node:" + n
       CoreDirect => "core-direct"
       CoreReject => "core-reject"
+      LikelyDirect => "likely-direct"
+      LikelyProxy(peer) => "likely-proxy:" + peer
       Unknown => "unknown"
       NotProxied => "-"
     },
@@ -85,6 +91,7 @@ pub(all) enum MatchKind {
   /// Only a routed-connection log line matched.
   LogLine
   LocalLog
+  TcpEvidence
   /// Several records matched and they disagree on the outbound; the closest
   /// one is shown, but the exit is not trusted.
   Ambiguous
@@ -100,6 +107,7 @@ pub impl Show for MatchKind with fn output(self, logger) {
       Snapshot => "snapshot"
       LogLine => "log"
       LocalLog => "local-log"
+      TcpEvidence => "tcp-evidence"
       Ambiguous => "ambiguous"
       NoMatch => "none"
     },
@@ -115,6 +123,7 @@ pub fn MatchKind::parse(s : String) -> MatchKind {
     "snapshot" => Snapshot
     "log" => LogLine
     "local-log" => LocalLog
+    "tcp-evidence" => TcpEvidence
     "ambiguous" => Ambiguous
     _ => NoMatch
   }
@@ -210,6 +219,7 @@ pub struct Engine {
   priv mut tun_snapshot : Bool
   priv mut tun_active : Bool
   priv mut last_snapshot : Ticks?
+  priv tcp : TcpIndex
   priv flows : Map[FlowKey, Flow]
   priv order : Array[FlowKey]
   priv images : Map[Int32, String]
@@ -250,6 +260,7 @@ pub fn Engine::new(
     tun_snapshot: false,
     tun_active: !tun_prefixes.is_empty(),
     last_snapshot: None,
+    tcp: TcpIndex::new(),
     flows: Map([]),
     order: [],
     images: Map([]),
@@ -369,7 +380,25 @@ pub fn Engine::on_net(self : Engine, e : NetEvent) -> Unit {
     Send | Recv => e.size.to_int64()
     _ => 0L
   }
+  let key : FlowKey = {
+    pid: e.pid,
+    created: self.created.get_or_default(e.pid, 0L),
+    proto: e.proto,
+    sock: e.sock,
+    peer: e.peer,
+  }
   if self.is_core(e.pid) {
+    if e.proto == Tcp {
+      self.tcp.observe(
+        key,
+        e,
+        if self.in_tun_net(e.sock.addr) && self.in_tun_net(e.peer.addr) {
+          Mirror
+        } else {
+          Core
+        },
+      )
+    }
     let local_side = e.peer.addr.is_loopback() ||
       e.sock.addr.is_loopback() ||
       (self.in_tun_net(e.peer.addr) && self.in_tun_net(e.sock.addr))
@@ -382,13 +411,6 @@ pub fn Engine::on_net(self : Engine, e : NetEvent) -> Unit {
       self.core_out_down += bytes
     }
     return
-  }
-  let key : FlowKey = {
-    pid: e.pid,
-    created: self.created.get_or_default(e.pid, 0L),
-    proto: e.proto,
-    sock: e.sock,
-    peer: e.peer,
   }
   let flow = match self.flows.get(key) {
     Some(f) => f
@@ -433,6 +455,9 @@ pub fn Engine::on_net(self : Engine, e : NetEvent) -> Unit {
       self.order.push(key)
       f
     }
+  }
+  if e.proto == Tcp && (flow.entry == Tun || flow.entry == ProxyPort) {
+    self.tcp.observe(key, e, App)
   }
   if e.t > flow.last {
     flow.last = e.t
@@ -754,14 +779,30 @@ pub(all) struct FlowSummary {
 
 ///|
 fn Engine::summarize(self : Engine, f : Flow) -> FlowSummary {
-  let (core, match_kind, match_dt) = match f.entry {
+  let (core, original_kind, original_dt) = match f.entry {
     ProxyPort | Tun => self.core_match(f)
     Direct | Lan => (None, NoMatch, 0L)
+  }
+  let hint = if core is None &&
+    (f.entry == Tun || f.entry == ProxyPort) &&
+    f.key.proto == Tcp &&
+    !f.observed_snapshot {
+    self.tcp.infer(f)
+  } else {
+    None
+  }
+  let (match_kind, match_dt) = match hint {
+    Some((_, dt, _)) => (TcpEvidence, dt)
+    None => (original_kind, original_dt)
   }
   let exit = match (f.entry, core) {
     (Direct, _) | (Lan, _) => NotProxied
     (_, Some(c)) => self.decision_exit(c)
-    (_, None) => Unknown
+    (_, None) =>
+      match hint {
+        Some((x, _, _)) => x
+        None => Unknown
+      }
   }
   let (domain, domain_source) = match (f.entry, core) {
     (_, Some(c)) if c.host != "" => (c.host, FromCore)
@@ -792,7 +833,11 @@ fn Engine::summarize(self : Engine, f : Flow) -> FlowSummary {
     },
     rule: match core {
       Some(c) => c.rule
-      None => ""
+      None =>
+        match hint {
+          Some((_, _, why)) => why
+          None => ""
+        }
     },
     domain,
     domain_source,
@@ -1035,6 +1080,7 @@ pub fn Engine::evict_idle(
   idle : Int64,
   protect~ : (Int32) -> Bool = _ => false,
 ) -> Int32 {
+  self.tcp.prune(now - idle)
   let keep = []
   let mut gone = 0
   for k in self.order {

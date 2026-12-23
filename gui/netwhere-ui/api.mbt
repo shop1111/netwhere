@@ -205,6 +205,7 @@ fn Api::overview(self : Api, arg : Json) -> Json raise ApiError {
   let step = @query.timeline_step(p)
   let tl = @query.timeline(rows, p, step, offset=self.offset.to_int64())
   let apps = @query.group(rows, "app")
+  let hints = @query.tcp_hints(rows)
   obj([
     ("label", str(p.label)),
     ("up", num(t.up)),
@@ -242,6 +243,17 @@ fn Api::overview(self : Api, arg : Json) -> Json raise ApiError {
       ),
     ),
     ("apps_count", Json::number(apps.length().to_double())),
+    (
+      "tcp_hints",
+      Json::array(
+        hints
+        .iter()
+        .take(10)
+        .map(h => Json::array([str(h.0), str(h.1), str(h.2), num(h.3)]))
+        .collect(),
+      ),
+    ),
+    ("tcp_hint_count", Json::number(hints.length().to_double())),
     ("coverage", self.coverage(p)),
   ])
 }

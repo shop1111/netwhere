@@ -329,7 +329,21 @@ async fn Live::read_mailbox(self : Live) -> Unit {
     }
     guard self.traces.get(r.id) is Some(scope) else { return true }
     if scope.tail_ready(now) {
-      return true
+      // The core is not part of the command tree. Its outbound Disconnect
+      // can still be in another ETW buffer after curl has completely exited.
+      if now - r.done_at >= @mailbox.finish_delay + 15_000_000L ||
+        !self.engine
+        .flows_of(scope.pids())
+        .iter()
+        .any(f => {
+          scope.contains(f.pid, f.first) &&
+          f.proto == Tcp &&
+          f.exit == Unknown &&
+          f.up > 0L &&
+          f.down > 0L
+        }) {
+        return true
+      }
     }
     if !scope.retried {
       scope.retried = true

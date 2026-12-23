@@ -36,6 +36,8 @@ pub fn exit_label(x : @ledger.Exit) -> String {
     Node(n) => n
     CoreDirect => "DIRECT (core)"
     CoreReject => "REJECT (core)"
+    LikelyDirect => "DIRECT (inferred)"
+    LikelyProxy(peer) => "PROXY (inferred) " + peer
     Unknown => "?"
     NotProxied => "-"
   }

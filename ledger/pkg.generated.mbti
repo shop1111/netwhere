@@ -142,6 +142,8 @@ pub(all) enum Exit {
   Node(String)
   CoreDirect
   CoreReject
+  LikelyDirect
+  LikelyProxy(String)
   Unknown
   NotProxied
 }
@@ -198,6 +200,7 @@ pub(all) enum MatchKind {
   Snapshot
   LogLine
   LocalLog
+  TcpEvidence
   Ambiguous
   NoMatch
 }

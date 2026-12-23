@@ -7,7 +7,7 @@ preferred_target = "native"
 supported_targets = [ "native" ]
 
 import {
-  "shop1111/netwhere@0.8.0",
+  "shop1111/netwhere@0.9.0",
   "justjavac/tray@0.1.9",
   "Nanaloveyuki/moonview@0.1.0-beta.14",
 }

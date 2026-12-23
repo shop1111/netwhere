@@ -224,7 +224,7 @@ fn marks_text(flows : Array[@store.TraceFlow]) -> String {
   }
   if flows.iter().any(f => f.exit_kind == "unknown") {
     buf.write_string(
-      "? exit unknown: no conclusive outbound evidence from controller or local core logs\n",
+      "? exit unknown: no matched decision or unique complete TCP evidence\n",
     )
   }
   buf.to_string()

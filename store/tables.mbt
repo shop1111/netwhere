@@ -10,6 +10,8 @@ pub fn exit_columns(x : @ledger.Exit) -> (String, String) {
     Node(n) => ("node", n)
     CoreDirect => ("core-direct", "")
     CoreReject => ("core-reject", "")
+    LikelyDirect => ("likely-direct", "")
+    LikelyProxy(peer) => ("likely-proxy", peer)
     Unknown => ("unknown", "")
     NotProxied => ("-", "")
   }
@@ -351,7 +353,7 @@ pub(all) struct TraceFlow {
   up : Int64
   down : Int64
   inconsistent : Bool
-  /// "snapshot" | "log" | "local-log" | "ambiguous" | "none" (MatchKind)
+  /// "snapshot" | "log" | "local-log" | "tcp-evidence" | "ambiguous" | "none" (MatchKind)
   match_kind : String
   bound_off_tun : Bool
 }

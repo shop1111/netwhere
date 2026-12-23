@@ -383,7 +383,7 @@ let web_assets : Map[String, String] = Map([
       #|const ROUTES = [
       #|  { name: "经节点", help: "进入代理内核，从代理节点出去" },
       #|  { name: "内核直连", help: "进入代理内核，按规则直连（DIRECT）或拒绝（REJECT）" },
-      #|  { name: "出口未知", help: "进入了代理内核，但没有关联到内核记录，或多条记录出口不一致；不计入任何节点" },
+      #|  { name: "出口未知", help: "进入了代理内核，但只有 TCP 推断、缺少决策或记录冲突，不计入已确认节点" },
       #|  { name: "绕过 / 直连", help: "没有进入代理内核：有内核时是绕过，没有内核时是直连" },
       #|  { name: "局域网", help: "目的地在局域网" },
       #|];
@@ -674,6 +674,13 @@ let web_assets : Map[String, String] = Map([
       #|    ROUTES.map((r, i) => `<div class="item" title="${esc(r.help)}"><i class="chip c${i}"></i><div>
       #|      <div class="name">${r.name}</div><div><span class="num">${bytes(d.split[i])}</span><span class="pct">${pct(d.split[i], t)}</span></div></div></div>`).join("") +
       #|    `</div><div id="log-summary">${logSummary(state.status || {})}</div>${cov ? `<div class="warnline">${esc(cov)}</div>` : ""}</div>`;
+      #|  if (d.tcp_hints.length) {
+      #|    h += `<div class="card" id="tcp-hints"><h2>TCP 出口推断<span class="spacer"></span><span class="note">按流量排序${d.tcp_hint_count > 10 ? " · 前 10 项" : ""}</span></h2>
+      #|      <table><thead><tr><th>进程</th><th>推断出口</th><th>中转地址</th><th class="n">流量</th></tr></thead><tbody>` +
+      #|      d.tcp_hints.map(([proc, kind, peer, size]) =>
+      #|        `<tr><td class="key">${esc(proc)}</td><td>${kind === "likely-direct" ? "可能直连 · DIRECT" : "可能经代理"}</td><td>${esc(peer || "—")}</td>${numCell(size)}</tr>`).join("") +
+      #|      `</tbody></table><div class="note">根据已结束连接的进程、地址、握手长度和双向字节序列推断。已包含在“出口未知”中，不计入已确认节点或套餐下限。</div></div>`;
+      #|  }
       #|  h += `<div class="card"><h2>趋势<span class="spacer"></span><button class="link small" id="tl-table">显示数据</button></h2>
       #|    ${legendKey()}<div class="chart" id="trend"></div><div id="tl-data" hidden></div></div>`;
       #|  h += `<div class="card"><h2>应用<span class="spacer"></span>${d.apps_count > d.apps.length ? `<a class="link small" href="#detail">全部 ${d.apps_count} 个</a>` : ""}</h2>`;
@@ -927,7 +934,7 @@ let web_assets : Map[String, String] = Map([
       #|    <div class="note">每 5 秒更新。决策数指本次关联后解析的内核记录，包含中转连接。只有能匹配到应用的记录才用于判断代理或 DIRECT。</div>
       #|    <details class="source-help"><summary>未关联时如何处理</summary>
       #|    <div>sing-box 需开启带时间戳的 info 文件日志。Xray 需配置 access 日志和带标签的出站。Mihomo 可将输出写入工作目录中的 mihomo.log。发起一次请求后再查看状态。</div>
-      #|    <div>仅检查当前用户的内核，不修改其配置。关闭自动发现不影响手动日志和 Clash API。缺少证据的流量仍显示为出口未知。</div></details></div>
+      #|    <div>仅检查当前用户的内核，不修改其配置。关闭自动发现不影响手动日志和 Clash API。没有日志时可在概览查看 TCP 出口推断。证据不足时保留未知。</div></details></div>
       #|    <div class="card"><h2>采集进程</h2><dl class="kv">
       #|    <dt>状态</dt><dd>${PHASE_TEXT[st.phase] || "-"}${st.detail && !running && st.phase !== "not-installed" ? `（${esc(st.detail)}）` : ""}</dd>`;
       #|  if (running) {

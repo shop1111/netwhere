@@ -190,3 +190,23 @@ test "rules: make, classify, replace, remove" {
   assert_eq(@query.without_rule(c, 2), None)
   assert_eq(@query.without_rule(c, 0).unwrap().rules.length(), 1)
 }
+
+///|
+test "ETW suggestions are visible without creating billed nodes or bypass" {
+  let sample = [
+    row(1L, "A", "tun", "likely-direct", 100L),
+    row(2L, "A", "tun", "likely-proxy", 120L, node="127.0.0.1:1080"),
+    row(3L, "A", "proxy-port", "likely-proxy", 80L, node="127.0.0.1:1080"),
+    row(4L, "A", "tun", "unknown", 20L),
+  ]
+  assert_eq(@query.tcp_hints(sample), [
+    ("a.exe", "likely-proxy", "127.0.0.1:1080", 200L),
+    ("a.exe", "likely-direct", "", 100L),
+  ])
+  let t = @query.totals(sample, _ => 1.0)
+  assert_eq(t.split.core_unknown, 320L)
+  assert_eq(t.split.bypass, 0L)
+  assert_eq(t.plan.uncertain, 320L)
+  assert_eq(t.plan.low, 0L)
+  assert_true(@query.nodes(sample, _ => 1.0).is_empty())
+}

@@ -157,7 +157,8 @@ pub fn plan_estimate(
           max_mult = m
         }
       }
-      "unknown" | "ambiguous" => uncertain += bytes
+      "likely-direct" | "likely-proxy" | "unknown" | "ambiguous" =>
+        uncertain += bytes
       _ => ()
     }
   }

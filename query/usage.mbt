@@ -55,7 +55,10 @@ pub fn route_of(r : @store.UsageRecord) -> Route {
   match (r.exit_kind, r.entry) {
     ("node", _) => ViaNode
     ("core-direct", _) | ("core-reject", _) => CoreDirect
-    ("unknown", _) | ("ambiguous", _) => CoreUnknown
+    ("likely-direct", _)
+    | ("likely-proxy", _)
+    | ("unknown", _)
+    | ("ambiguous", _) => CoreUnknown
     (_, "lan") => Lan
     _ => Bypass
   }
@@ -355,4 +358,22 @@ pub fn csv(rows : Array[@store.UsageRecord], offset : Int32) -> String {
     buf.write_char('\n')
   }
   buf.to_string()
+}
+
+///|
+/// Only hints; these bytes are already included in CoreUnknown.
+/// Never fold inferred relay endpoints into the billable node list.
+pub fn tcp_hints(
+  rows : Array[@store.UsageRecord],
+) -> Array[(String, String, String, Int64)] {
+  let totals : Map[(String, String, String), Int64] = Map([])
+  for r in rows {
+    if r.exit_kind == "likely-direct" || r.exit_kind == "likely-proxy" {
+      let key = (r.process, r.exit_kind, r.node)
+      totals[key] = totals.get_or_default(key, 0L) + r.up + r.down
+    }
+  }
+  let hints = totals.keys().map(k => (k.0, k.1, k.2, totals[k])).collect()
+  hints.sort_by((a, b) => b.3.compare(a.3))
+  hints
 }
