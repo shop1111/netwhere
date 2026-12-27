@@ -68,6 +68,8 @@ jobs:
         run: |
           python -I scripts/embed_web.py --check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Package Windows x64 and verify the extracted demo
+        run: python -I scripts/package_windows.py
       - name: Spikes and probe still build
         run: |
           foreach ($dir in @('etwprobe', 'spikes/sqlite', 'spikes/mihomo_ws', 'spikes/webview_mv', 'spikes/tray_jj')) {

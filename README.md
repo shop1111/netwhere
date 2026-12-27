@@ -2,6 +2,10 @@
 
 **Windows 本机流量走向工具**：按程序记录流量从哪里出去、去了哪个节点、用了多少；没走代理时说明可能的原因。
 
+**[下载 Windows x64 免编译版（ZIP）](https://github.com/shop1111/netwhere/releases/latest/download/netwhere-windows-x64.zip)** · [发布说明](https://github.com/shop1111/netwhere/releases/latest) · [SHA-256](https://github.com/shop1111/netwhere/releases/latest/download/netwhere-windows-x64.zip.sha256)
+
+全部解压后双击 `demo.cmd` 即可离线体验。无需安装 MoonBit、Visual Studio 或 Node.js，也不需要管理员权限或代理软件。
+
 - 通过 ETW 记录网络、DNS 和进程事件，包括短连接。只观测，不拦截、不抓包。
 - 没有 Clash API 也能识别承载外网路由的 TUN。默认[自动发现 sing-box、Xray 和 Mihomo 的本地日志](#无-clash-api-时判断出口)，有匹配记录时区分内核直连、代理转发和绕过。
 - 内核关闭 API 和文件日志时，自动[比对应用与内核的 TCP 连接](#没有-api-也没有日志时)，将可能直连和可能经代理分开展示。
@@ -10,6 +14,36 @@
 - MoonBit（native）编写，C 只用于调用 Windows API；界面是手写的 HTML/CSS/JS，跑在 WebView2 里。
 
 ## 快速开始
+
+### 下载后直接体验
+
+1. 下载上方 `netwhere-windows-x64.zip`，右键选择“全部解压”。保留文件夹内的四个程序、`builtin-rules.txt` 和 `testdata`。
+2. 双击 `demo.cmd`。两个程序访问同一目标，`normal.exe` 显示 `tun/?`，表示已进入隧道、出口未知。`bound.exe` 显示 `bypass/-`，诊断为 `bound-off-tun`，表示源地址与隧道路由不符。
+3. 按 `1` 查看三种代理内核的日志判定，按 `2` 查看缺少 API 和日志时的 TCP 推断，按 `3` 查询本机路由，按 `Q` 退出。前两项使用脱敏录制，第三项只读取本机路由表。整个演示不会安装采集器或向测试地址发包。
+
+也可以在解压目录打开 PowerShell，逐条运行示例。可选的完整性校验使用 `Get-FileHash .\netwhere-windows-x64.zip -Algorithm SHA256`，在 ZIP 所在目录执行，结果应与上方 SHA-256 文件一致。
+
+```powershell
+$nw = (Resolve-Path .\netwhere.exe).Path
+& $nw verify testdata\scenarios\no-api.manifest.json
+& $nw replay testdata\scenarios\auto-logs.ndjson
+& $nw path 1.1.1.1 --no-controller
+```
+
+### 查看本机实时流量（可选）
+
+在解压目录的 PowerShell 中运行以下命令，确认一次 Windows 管理员授权。安装会注册采集任务并启动托盘，`--no-autostart` 会关闭登录自启。
+
+```powershell
+.\netwhere.exe install --no-autostart
+.\netwhere.exe status
+```
+
+从开始菜单打开 **netwhere**，或右键托盘图标选择“打开 netwhere”。在浏览器访问一个网页，等待约 10 秒后查看“概览”和“明细”。界面使用 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)，系统缺少时可安装 Evergreen 运行时。离线演示和命令行不依赖 WebView2。
+
+退出托盘会停止采集。请保留解压目录，命令行不会加入 PATH。升级时从新版解压目录重新运行安装命令。卸载执行 `.\netwhere.exe uninstall`，默认保留账本。只运行离线演示时，删除解压目录即可。
+
+### 从源码构建
 
 Windows x64，需要 [MoonBit](https://www.moonbitlang.com/download/)（moonc ≥ 1.0.0-rc3）、Visual Studio Build Tools 的 C++ 桌面工作负载、Windows SDK 和 Node.js。首次构建需要联网下载依赖和 WebView2 SDK。
 
@@ -269,7 +303,10 @@ Mooncakes：[`shop1111/netwhere`](https://mooncakes.io/docs/shop1111/netwhere)�
 ```powershell
 moon test --target native
 moon build --target native --release
+python -I scripts\package_windows.py
 ```
+
+最后一条命令将程序、规则、离线样例和许可证打包到 `_build\dist\netwhere-windows-x64.zip`，解压到临时目录验证演示及 5 组共 62 条场景，并生成同名 `.sha256` 文件。
 
 需要 moonc ≥ 1.0.0-rc3 和 MSVC；构建界面还需要 Node.js（moonview 的 prebuild 从 nuget.org 下载并校验 WebView2 SDK），并且 PATH 里 Windows 自带的 `tar.exe` 要排在 Git 的 tar 前面。
 
@@ -287,7 +324,7 @@ python -I scripts\sanitize_recording.py testdata\raw\tun.manifest.json testdata\
 
 ## 状态
 
-- Windows CI 跑 fmt、check、test、info、release 构建、离线示例及内嵌页面校验。
+- Windows CI 跑 fmt、check、test、info、release 构建、离线示例、ZIP 解压运行及内嵌页面校验。
 - 实机录制（脱敏后在 `testdata/scenarios/`，`moon test` 回放）：FlClash 系统代理两份、TUN 一份，sing-box 1.14.4 代理端口和 TUN 各一份，ETW 丢事件均为 0。`tun` 中 `curl-bound-physical` 当时退出码为 28，`verify` 跳过下载量检查。`cmd/netwhered/tun_wbtest.mbt` 用这份录制的重连事件和网卡信息测试实时分类代码，另有两项无控制器合成样例。
 - 常驻开销（2 小时）：私有内存 6.6–8.6 MB，CPU 平均 0.52% 单核，31 万事件零丢失。
 - 托盘常驻私有内存约 2 MB；界面打开时整组进程（窗口加 WebView2）私有内存约 170 MB，关闭后 0.2 秒内全部退出。

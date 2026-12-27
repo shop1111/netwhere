@@ -14,3 +14,5 @@ _build/
 # Not part of the published library: the workspace and its GUI module.
 /moon.work
 /gui/
+/scripts/windows/
+/scripts/package_windows.py
