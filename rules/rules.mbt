@@ -172,9 +172,9 @@ fn Tier::classify(
 }
 
 ///|
-pub struct RuleSet {
-  priv user : Tier
-  priv builtin : Tier
+struct RuleSet {
+  user : Tier
+  builtin : Tier
 }
 
 ///|

@@ -77,9 +77,9 @@ fn wrap(context : String, e : Error) -> StoreError {
 }
 
 ///|
-pub struct Db {
-  priv conn : @sqlite3.Connection
-  priv writer : Bool
+struct Db {
+  conn : @sqlite3.Connection
+  writer : Bool
 }
 
 ///|

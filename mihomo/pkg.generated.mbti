@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "shop1111/netwhere/mihomo"
 
 import {
@@ -79,9 +79,7 @@ pub(all) struct ConnLog {
   outbound_type : String
 }
 
-pub struct ConnLogParser {
-  // private fields
-}
+type ConnLogParser
 pub fn ConnLogParser::feed(Self, StringView) -> ConnLog?
 pub fn ConnLogParser::feed_singbox_file(Self, StringView) -> (Int64, LocalDecision)?
 pub fn ConnLogParser::new() -> Self

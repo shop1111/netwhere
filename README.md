@@ -11,7 +11,7 @@
 
 ## 快速开始
 
-Windows x64，需要 [MoonBit](https://www.moonbitlang.com/download/)（moonc ≥ 1.0.0-rc1）、Visual Studio Build Tools 的 C++ 桌面工作负载、Windows SDK 和 Node.js。首次构建需要联网下载依赖和 WebView2 SDK。
+Windows x64，需要 [MoonBit](https://www.moonbitlang.com/download/)（moonc ≥ 1.0.0-rc3）、Visual Studio Build Tools 的 C++ 桌面工作负载、Windows SDK 和 Node.js。首次构建需要联网下载依赖和 WebView2 SDK。
 
 在 PowerShell 中运行以下命令。前两个示例无需安装采集器、管理员权限或代理软件。
 
@@ -271,7 +271,7 @@ moon test --target native
 moon build --target native --release
 ```
 
-需要 moonc ≥ 1.0.0-rc1 和 MSVC；构建界面还需要 Node.js（moonview 的 prebuild 从 nuget.org 下载并校验 WebView2 SDK），并且 PATH 里 Windows 自带的 `tar.exe` 要排在 Git 的 tar 前面。
+需要 moonc ≥ 1.0.0-rc3 和 MSVC；构建界面还需要 Node.js（moonview 的 prebuild 从 nuget.org 下载并校验 WebView2 SDK），并且 PATH 里 Windows 自带的 `tar.exe` 要排在 Git 的 tar 前面。
 
 改了 `gui/netwhere-ui/web/` 下的页面后运行 `python -I scripts\embed_web.py` 重新内嵌；调试时 `netwhere-ui.exe --web gui\netwhere-ui\web` 直接读这个目录，不用重新编译。
 
@@ -295,7 +295,7 @@ python -I scripts\sanitize_recording.py testdata\raw\tun.manifest.json testdata\
 
 ## 已知限制
 
-- 只支持 Windows；Xray、V2Ray 只有入口信息。
+- 只支持 Windows。Xray 可结合带出站标签的访问日志和对应配置识别出口。没有匹配日志时，部分短 TCP 连接仍可给出推断。V2Ray 仅提供入口信息。
 - Windows 路由只能确定隧道入口，无法证明归属哪个内核。多个 VPN 并存、仅有私网分流、设备类型无法识别、网卡刚切换或多个网卡地址相同时可能漏判或误判。`bound-off-tun` 描述源地址与路由的矛盾，无法证明程序调用过哪个绑定 API。
 - 降级 `trace` 按进程名筛选内核记录，sing-box 不查进程时看不到。
 - 降级模式看不到直连流量。

@@ -5,11 +5,11 @@ extern "c" fn nw_tail_chunk(path : String, state : FixedArray[Int64]) -> Bytes =
 ///|
 /// A read-only append cursor. Keeps incomplete UTF-8 lines across polls.
 /// A replaced / truncated file starts at zero and discards any fragments.
-pub struct LogTail {
-  priv path : String
-  priv state : FixedArray[Int64]
-  priv line : Array[Byte]
-  priv mut dropping : Bool
+struct LogTail {
+  path : String
+  state : FixedArray[Int64]
+  line : Array[Byte]
+  mut dropping : Bool
 }
 
 ///|

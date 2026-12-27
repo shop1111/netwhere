@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "shop1111/netwhere/sys"
 
 import {
@@ -101,9 +101,7 @@ pub fn SpawnError::to_string(Self) -> String
 pub impl Show for SpawnError
 
 // Types and methods
-pub struct LogTail {
-  // private fields
-}
+type LogTail
 pub fn LogTail::attach(String) -> Result[Self, Int32]
 pub fn LogTail::for_core(String, Int32, Int64) -> Self?
 pub fn LogTail::poll(Self) -> Result[(Bool, Array[String]), Int32]

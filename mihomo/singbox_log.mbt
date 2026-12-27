@@ -23,9 +23,9 @@ priv struct Partial {
 ///|
 /// Turns /logs payloads (Mihomo or sing-box) into routed-connection records.
 /// Keeps a little state for sing-box's multi-line connections.
-pub struct ConnLogParser {
-  priv pending : Map[String, Partial]
-  priv order : Array[String]
+struct ConnLogParser {
+  pending : Map[String, Partial]
+  order : Array[String]
 }
 
 ///|

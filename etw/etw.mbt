@@ -210,8 +210,8 @@ pub fn session_loss() -> SessionLoss? {
 // ---------------------------------------------------------------- decoding
 
 ///|
-pub struct Reader {
-  priv buf : FixedArray[Byte]
+struct Reader {
+  buf : FixedArray[Byte]
 }
 
 ///|

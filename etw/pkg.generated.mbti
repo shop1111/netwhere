@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "shop1111/netwhere/etw"
 
 import {
@@ -57,9 +57,7 @@ pub(all) struct Providers {
   process : Bool
 }
 
-pub struct Reader {
-  // private fields
-}
+type Reader
 pub fn Reader::drain(Self) -> Array[@ledger.Record]
 pub fn Reader::drain_live(Self) -> Array[LiveEvent]
 pub fn Reader::new(capacity? : Int32) -> Self

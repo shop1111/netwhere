@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "shop1111/netwhere/rules"
 
 import {
@@ -60,9 +60,7 @@ pub(all) enum Origin {
   Builtin
 }
 
-pub struct RuleSet {
-  // private fields
-}
+type RuleSet
 pub fn RuleSet::add_domain(Self, Origin, DomainPattern, String) -> Unit
 pub fn RuleSet::add_process(Self, Origin, String, String) -> Unit
 pub fn RuleSet::add_process_domain(Self, Origin, String, DomainPattern, String) -> Unit
